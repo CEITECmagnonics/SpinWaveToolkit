@@ -485,8 +485,9 @@ def sph_green_function(Kx, Ky, DFMagLayer, wavelength, tp, ts):
         cosPhi = np.where(Kr == 0, 1, Kx / Kr)
         sinPhi = np.where(Kr == 0, 0, Ky / Kr)
 
-    # Calculate the z-component in the substrate.
-    Kzs = np.sqrt(DFMagLayer * k0**2 - Kr**2) + np.finfo(float).eps
+    # Calculate the z-component in the substrate (complex square root to
+    # avoid NaNs for evanescent waves when DFMagLayer is real).
+    Kzs = np.sqrt(DFMagLayer * k0**2 - Kr**2 + 0j) + np.finfo(float).eps
 
     # --- s-polarized Green's functions ---
     sGF[0][0] = -1j * w**2 * MU0 / 2 * sinPhi * ts[0] / Kzs

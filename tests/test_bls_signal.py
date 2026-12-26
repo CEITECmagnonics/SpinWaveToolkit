@@ -372,6 +372,51 @@ class TestGF:
         assert np.allclose(ratio, ratio[0].real, rtol=1e-10)
         assert 0 < ratio[0].real < s.d[0]
 
+    @pytest.mark.parametrize("angle", [0, 45, 90])
+    def test_coherent_equals_RT(self, bls_setup, angle):
+        """For coherent magnons in a thin layer surrounded by vacuum, the
+        spectrum equals that of the reciprocity theorem with the virtual
+        field of a lens with the filling factor
+        ``2/(collectionSpot*k0*NA)``, up to a constant factor.  All
+        elements of the susceptibility are used, so the test is sensitive
+        to the orientation of the axes (sign of P_z, sense of the
+        analyzer angle)."""
+        s = bls_setup
+        N, c, spot = len(s.kx), len(s.kx) // 2, 0.5e-6
+        rng = np.random.default_rng(1)
+        # a single magnon with a different random susceptibility at each
+        # of the 6 "frequencies"
+        chi = np.zeros((3, 3, 6, N, N), dtype=complex)
+        chi[:, :, :, c + 5, c + 3] = rng.normal(size=(3, 3, 6))
+        chi[:, :, :, c + 5, c + 3] += 1j * rng.normal(size=(3, 3, 6))
+
+        def gf(Chi):
+            sig = SWT.bls.get_signal_GF_pupil(
+                [s.kx, s.kx],
+                s.Ei_k,
+                Chi,
+                np.ones(3, dtype=complex),
+                s.PM,
+                [1e-9],
+                s.NA,
+                collectionSpot=spot,
+                coherent_exc=True,
+                output_analyzer="linear",
+                output_analyzer_angle_deg=angle,
+            )
+            return sig / sig.sum()
+
+        lens = SWT.bls.ObjectiveLens(s.wavelength, s.NA, 2 / (spot * s.k0 * s.NA), 1e-3)
+        Ej_k = lens.getPupilField(0, s.KX, s.KY, pol_type="linear", pol_angle=angle)
+        rt = SWT.bls.get_signal_RT_pupil(
+            [s.kx, s.kx], s.Ei_k, Ej_k, chi, coherent_exc=True
+        )[0]
+        rt /= rt.sum()
+        assert _rel(gf(chi), rt) < 1e-9
+        # the opposite sign of P_z gives a different spectrum
+        chi[2] *= -1
+        assert _rel(gf(chi), rt) > 0.1
+
     @pytest.mark.parametrize("angle", [0, 30, 90])
     def test_analyzer_pairs(self, bls_setup, angle):
         """Orthogonal analyzers split the signal without analyzer (the

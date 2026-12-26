@@ -218,6 +218,16 @@ large-scale incompatible changes.  Entries marked **Breaking** may require chang
   Wojewoda et al., PRB 110, 224428 (2024).  This changes the thermal spectra (flat parts of the
   dispersion were over-weighted) and their absolute scale, and the calculation is slower than
   the coherent one.  The coherent signal (`coherent_exc=True`) is unchanged.
+- `bls.get_signal_GF_focal()`, `bls.get_signal_GF_pupil()`: the z-component of the induced
+  polarization entered the Green functions with the wrong sign, because their z axis points
+  towards the detector, while the z axis of the incident field and of the susceptibility points
+  into the sample.  The coherent signal now equals that of the reciprocity theorem with the
+  corresponding virtual field.  The change is at most a few percent of the peak in the tested
+  cases (magnons propagating in one direction, magnetization not along the laser polarization,
+  no analyzer) and negligible in the example notebooks.
+- `bls.sph_green_function()`: a real permittivity of the magnetic layer gave NaNs for
+  evanescent waves, and so also in the signals of the Green function approach (e.g. for
+  `DF = [1, 1, 1]`).
 - `MacrospinEquilibrium.hysteresis()` switched the magnetization too early, because the
   minimization could jump over the energy barrier of the metastable state (by 1-2 % of the
   Stoner-Wohlfarth switching field with the former default `"Nelder-Mead"`, about 20 % with

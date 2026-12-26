@@ -1189,6 +1189,11 @@ def _signal_GF(
     expPlus = np.exp(1j * Kzs * d[source_layer_index - 1])
     pTerms = np.array([pGF[c][0] * expMinus + pGF[c][1] * expPlus for c in range(3)])
     sTerms = np.array([sGF[c][0] * expMinus + sGF[c][1] * expPlus for c in range(3)])
+    # The Green functions use the z axis pointing towards the superstrate
+    # (detector), while the incident field and Chi use the z axis of the
+    # objective lens, pointing into the sample, so P_z changes sign.
+    pTerms[2] *= -1
+    sTerms[2] *= -1
 
     # --- Convert to X and Y components in the laboratory frame ---
     # Avoid division by zero: when Q==0 set cosPhi=1 and sinPhi=0.
