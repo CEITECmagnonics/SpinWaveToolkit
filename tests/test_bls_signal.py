@@ -176,9 +176,10 @@ class TestRT:
 # ----------------------------------------------------------------------
 # Green functions
 # ----------------------------------------------------------------------
-def _gf_pupil(s, **kwargs):
+def _gf_pupil(s, Chi=None, **kwargs):
+    Chi = s.chi if Chi is None else Chi
     return SWT.bls.get_signal_GF_pupil(
-        [s.kx, s.kx], s.Ei_k, s.chi, s.DF, s.PM, s.d, s.NA, **kwargs
+        [s.kx, s.kx], s.Ei_k, Chi, s.DF, s.PM, s.d, s.NA, **kwargs
     )
 
 
@@ -241,10 +242,8 @@ class TestGF:
             assert a.shape == (N, N)
         assert np.allclose(Qx[:, 0], s.kx) and np.allclose(Qy[0], s.kx)
         dS = (Xi[1, 0] - Xi[0, 0]) * (Yi[0, 1] - Yi[0, 0])
-        assert (
-            _rel(sigma, dS * np.sum(np.abs(Ex) ** 2 + np.abs(Ey) ** 2, axis=(1, 2)))
-            < 1e-12
-        )
+        # the scattered field is the sum over all magnons, i.e. it gives the
+        # coherent signal (for the thermal one see test_thermal_sum_per_magnon)
         coh = _gf_pupil(s, coherent_exc=True)
         assert (
             _rel(
@@ -254,6 +253,102 @@ class TestGF:
             )
             < 1e-12
         )
+
+    @pytest.mark.parametrize(
+        "analyzer", ["none", "linear", "rcp", "radial", "callable"]
+    )
+    def test_thermal_sum_per_magnon(self, bls_setup, analyzer):
+        """Thermal signal = sum of the intensities of the individual magnons
+        (eq. (27) of Wojewoda et al. 2024), each calculated from the
+        scattered field of a susceptibility containing only that magnon,
+        i.e. without the interference of different magnons."""
+        s = bls_setup
+        N = len(s.kx)
+        dk = s.kx[1] - s.kx[0]
+        rng = np.random.default_rng(0)
+        mags = [tuple(rng.integers(N // 4, 3 * N // 4, 2)) for _ in range(4)]
+        chi = np.zeros_like(s.chi)
+        for i, j in mags:
+            chi[..., i, j] = s.chi[..., i, j] + rng.normal(size=s.chi.shape[:3])
+
+        def coefficients(X, Y):  # some spatially varying analyzer
+            return np.cos(2e6 * X), 1j * np.sin(3e6 * Y) + 0.3
+
+        if analyzer == "callable":
+            kw = dict(output_analyzer=coefficients)
+        else:
+            kw = dict(output_analyzer=analyzer, output_analyzer_angle_deg=30)
+
+        def run(c, **k):
+            return SWT.bls.get_signal_GF_pupil(
+                [s.kx, s.kx], s.Ei_k, c, s.DF, s.PM, s.d, s.NA, **kw, **k
+            )
+
+        ref = 0
+        for i, j in mags:
+            c = np.zeros_like(chi)
+            c[..., i, j] = chi[..., i, j]
+            _, *_, Ex, Ey, Xi, Yi = run(c, full_output=True)
+            dS = (Xi[1, 0] - Xi[0, 0]) * (Yi[0, 1] - Yi[0, 0])
+            if analyzer == "none":
+                intensity = np.abs(Ex) ** 2 + np.abs(Ey) ** 2
+            else:
+                if analyzer == "callable":
+                    ax, ay = coefficients(Xi, Yi)
+                elif analyzer == "radial":
+                    phi = np.arctan2(Yi, Xi)
+                    ax, ay = np.cos(phi), np.sin(phi)
+                else:
+                    ax, ay = np.conj(pol.jones_vector(analyzer, 30))
+                intensity = np.abs(ax * Ex + ay * Ey) ** 2
+            ref = ref + dS * intensity.sum(axis=(1, 2))
+        # a single grid magnon carries the measure dk**2/(2*pi)**2
+        ref *= (2 * np.pi) ** 2 / dk**2
+        assert _rel(run(chi), ref) < 1e-12
+        # the interference of the magnons is present only in the coherent sum
+        _, *_, Ex, Ey, Xi, Yi = run(chi, full_output=True)
+        if analyzer == "none":
+            assert (
+                _rel(dS * np.sum(np.abs(Ex) ** 2 + np.abs(Ey) ** 2, axis=(1, 2)), ref)
+                > 1e-2
+            )
+
+    def test_thermal_independent_of_magnon_phases(self, bls_setup):
+        """Thermal magnons have random phases and no preferred position:
+        the phase of each magnon (e.g. a shift of the origin) must not
+        change the thermal signal, while it changes the coherent one."""
+        s = bls_setup
+        rng = np.random.default_rng(1)
+        random = np.exp(2j * np.pi * rng.random(s.KX.shape))
+        shift = np.exp(-1j * s.KX * 0.4e-6)
+        ref = _gf_pupil(s)
+        coh = _gf_pupil(s, coherent_exc=True)
+        for phase in (random, shift):
+            assert _rel(_gf_pupil(s, Chi=s.chi * phase), ref) < 1e-12
+            assert _rel(_gf_pupil(s, Chi=s.chi * phase, coherent_exc=True), coh) > 0.1
+
+    def test_thermal_grid_independent(self, bls_setup):
+        """The thermal signal approximates an integral over the magnons, so
+        it does not depend on the sampling of the k-grid."""
+        s = bls_setup
+        sig = []
+        for N in (41, 61):
+            kx = np.linspace(s.kx[0], s.kx[-1], N)
+            KX, KY = np.meshgrid(kx, kx, indexing="ij")
+            b = np.exp(-((KX - 5e6) ** 2 + KY**2) / 3e6**2)[None]
+            chi = SWT.bls.susceptibilities.mo_linear((b, 0 * b, -1j * b))
+            sig.append(
+                SWT.bls.get_signal_GF_pupil(
+                    [kx, kx],
+                    s.lens.getPupilField(0, KX, KY),
+                    chi,
+                    s.DF,
+                    s.PM,
+                    s.d,
+                    s.NA,
+                )
+            )
+        assert _rel(sig[1], sig[0]) < 2e-2
 
     def test_polarization_is_convolution(self, bls_setup):
         """P_u(k) = sum_v int chi_uv(k - k') E_v(k') d^2k'/(2 pi)^2 (times
@@ -335,11 +430,23 @@ class TestGF:
         _, _, _, _, _, _, Ex, Ey, *_ = _gf_pupil(s, full_output=True)
         dS = (Xi[1, 0] - Xi[0, 0]) * (Yi[0, 1] - Yi[0, 0])
         Eout = np.einsum("ij,jf...->if...", M, np.array([Ex, Ey]))
-        manual = dS * np.sum(
-            np.abs(np.conj(ep[0]) * Eout[0] + np.conj(ep[1]) * Eout[1]) ** 2,
-            axis=(1, 2),
+        # (checked with the coherent signal, which follows from the field of
+        # the full output)
+        manual = (
+            np.abs(
+                dS
+                * np.sum(
+                    np.conj(ep[0]) * Eout[0] + np.conj(ep[1]) * Eout[1], axis=(1, 2)
+                )
+            )
+            ** 2
         )
-        assert _rel(_gf_pupil(s, output_analyzer=M.conj().T @ ep), manual) < 1e-12
+        assert (
+            _rel(
+                _gf_pupil(s, output_analyzer=M.conj().T @ ep, coherent_exc=True), manual
+            )
+            < 1e-12
+        )
 
     def test_analyzer_invalid(self, bls_setup):
         s = bls_setup

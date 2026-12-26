@@ -211,6 +211,13 @@ large-scale incompatible changes.  Entries marked **Breaking** may require chang
 
 ### Fixed
 
+- `bls.get_signal_GF_focal()`, `bls.get_signal_GF_pupil()`: the thermal signal
+  (`coherent_exc=False`) added the scattered fields of all magnons before squaring, so it
+  contained the interference of magnons with different wavevectors, as if they were phase-locked
+  to the laser focus.  The intensities of the individual magnons are now summed, eq. (27) of
+  Wojewoda et al., PRB 110, 224428 (2024).  This changes the thermal spectra (flat parts of the
+  dispersion were over-weighted) and their absolute scale, and the calculation is slower than
+  the coherent one.  The coherent signal (`coherent_exc=True`) is unchanged.
 - `MacrospinEquilibrium.hysteresis()` switched the magnetization too early, because the
   minimization could jump over the energy barrier of the metastable state (by 1-2 % of the
   Stoner-Wohlfarth switching field with the former default `"Nelder-Mead"`, about 20 % with

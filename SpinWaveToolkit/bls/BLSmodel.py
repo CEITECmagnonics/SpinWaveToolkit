@@ -587,9 +587,11 @@ def get_signal_GF_focal(
     focalLength : float, optional
         (m ) focal length of the lens.  Default is 1e-3.
     coherent_exc : bool, optional
-        If True, calculates the coherent BLS signal (amplitudes sum
-        first).  If False (default), calculates the non-coherent/thermal
-        BLS signal (intensities sum first).
+        If True, calculates the BLS signal of coherently excited spin
+        waves (the scattered fields of all magnons are summed first).
+        If False (default), calculates the BLS signal of thermal
+        magnons (the intensities of the individual magnons are summed).
+        See Notes.
     output_analyzer : {"none", "linear", "rcp", "lcp", "elliptical", \
             "radial", "azimuthal"}, array_like or callable, optional
         Output polarization analyzer applied in real space before the
@@ -638,7 +640,9 @@ def get_signal_GF_focal(
     full_output : bool, optional
         If True, returns additional intermediate results: polarizations
         with q-space grids and scattered electric field with real-space
-        grids).  Default is False.
+        grids).  These are the sums over all magnons, i.e. they describe
+        the coherent signal also for ``coherent_exc=False`` (see Notes).
+        Default is False.
 
     Returns
     -------
@@ -697,6 +701,22 @@ def get_signal_GF_focal(
     - The convolutions are evaluated using the convolution theorem
       (zero-padded FFTs), which gives the same result as direct 2D
       convolutions, but is much faster for fine k-grids.
+    - For coherently excited spin waves (``coherent_exc=True``), the
+      scattered fields of all magnons are summed and the result is
+      projected on the collection spot, eq. (28) of the source paper.
+      `Chi` then has to carry the actual relative phases of the spin
+      waves.
+    - Thermal magnons (``coherent_exc=False``) have random relative
+      phases, so magnons with different wavevectors do not interfere
+      and their intensities are summed, eq. (27).  The intensity of the
+      field scattered by each magnon of the k-grid is integrated over
+      the collection spot.  This requires one Fourier transform per
+      magnon and nonzero component of `Chi`, so it is slower than the
+      coherent signal.  The sum over the grid magnons approximates
+      ``int d^2k_m/(2*pi)^2``, so the signal does not depend on the
+      sampling of the k-grid.  The polarization and the scattered field
+      of the full output cannot be used to obtain this signal, because
+      they are the sums over all magnons.
 
     """
     warn(
@@ -853,9 +873,11 @@ def get_signal_GF_pupil(
     focalLength : float, optional
         (m ) focal length of the lens.  Default is 1e-3.
     coherent_exc : bool, optional
-        If True, calculates the coherent BLS signal (amplitudes sum
-        first).  If False (default), calculates the non-coherent/thermal
-        BLS signal (intensities sum first).
+        If True, calculates the BLS signal of coherently excited spin
+        waves (the scattered fields of all magnons are summed first).
+        If False (default), calculates the BLS signal of thermal
+        magnons (the intensities of the individual magnons are summed).
+        See Notes.
     output_analyzer : {"none", "linear", "rcp", "lcp", "elliptical", \
             "radial", "azimuthal"}, array_like or callable, optional
         Output polarization analyzer applied in real space before the
@@ -904,7 +926,9 @@ def get_signal_GF_pupil(
     full_output : bool, optional
         If True, returns additional intermediate results: polarizations
         with q-space grids and scattered electric field with real-space
-        grids).  Default is False.
+        grids).  These are the sums over all magnons, i.e. they describe
+        the coherent signal also for ``coherent_exc=False`` (see Notes).
+        Default is False.
 
     Returns
     -------
@@ -965,6 +989,22 @@ def get_signal_GF_pupil(
     - The convolutions are evaluated using the convolution theorem
       (zero-padded FFTs), which gives the same result as direct 2D
       convolutions, but is much faster for fine k-grids.
+    - For coherently excited spin waves (``coherent_exc=True``), the
+      scattered fields of all magnons are summed and the result is
+      projected on the collection spot, eq. (28) of the source paper.
+      `Chi` then has to carry the actual relative phases of the spin
+      waves.
+    - Thermal magnons (``coherent_exc=False``) have random relative
+      phases, so magnons with different wavevectors do not interfere
+      and their intensities are summed, eq. (27).  The intensity of the
+      field scattered by each magnon of the k-grid is integrated over
+      the collection spot.  This requires one Fourier transform per
+      magnon and nonzero component of `Chi`, so it is slower than the
+      coherent signal.  The sum over the grid magnons approximates
+      ``int d^2k_m/(2*pi)^2``, so the signal does not depend on the
+      sampling of the k-grid.  The polarization and the scattered field
+      of the full output cannot be used to obtain this signal, because
+      they are the sums over all magnons.
 
     """
     warn(
@@ -1193,8 +1233,11 @@ def _signal_GF(
         Pz = np.empty((Nf, Nkx, Nky), dtype=complex)
         Ex_scat = np.empty((Nf, Nkx, Nky), dtype=complex)
         Ey_scat = np.empty((Nf, Nkx, Nky), dtype=complex)
-    # Loop over frequencies in the susceptibility tensor.
-    for i in range(Nf):
+    # Loop over frequencies in the susceptibility tensor.  The convolution
+    # below adds the fields of all magnons, which gives the coherent signal,
+    # eq. (28).  The thermal signal is calculated after the loop, so the loop
+    # is needed only for the coherent signal or for the full output.
+    for i in range(Nf if (coherent_exc or full_output) else 0):
         # --- Convolve the electric field with the susceptibility ---
         # P_u = sum_v Chi_uv * E_v (convolution in k-space), only nonzero Chi_uv
         # -> saves time compared to fftconvolve by computing fftE outside for loop
@@ -1235,23 +1278,137 @@ def _signal_GF(
             ExS = dxi * dyi * np.sum(Ex_real)
             EyS = dxi * dyi * np.sum(Ey_real)
             sigma[i] = ExS.real**2 + ExS.imag**2 + EyS.real**2 + EyS.imag**2
-        else:
-            sigma[i] = (
-                dxi
-                * dyi
-                * np.sum(
-                    Ex_real.real**2
-                    + Ex_real.imag**2
-                    + Ey_real.real**2
-                    + Ey_real.imag**2
-                )
-            )
+
+    # --- Thermal signal: incoherent sum over the magnons, eq. (27) ---
+    # sigma = int d^2k_m/(2*pi)^2 int d^2r |A(r; k_m)|^2, where A(r; k_m) is the
+    # field on the detector scattered by the magnon k_m alone.  A is linear in
+    # Chi(k_m), so its intensity is a quadratic form of Chi(k_m) with a
+    # frequency-independent kernel (see _incoherent_kernel_GF).
+    if not coherent_exc and len(chi_u) and np.any(E_k):  # (else sigma is zero)
+        # Only magnons that are present (Chi != 0 at any frequency) and can
+        # scatter light into the NA, i.e. |k_m| <= k0*NA + (largest k of E)
+        absE = np.abs(E_k).max(axis=0)
+        kE = Q[absE > 1e-6 * absE.max()].max()
+        present = np.any(Chi[chi_u, chi_v] != 0, axis=(0, 1))
+        mi, mj = np.nonzero(present & (Q <= k0 * NA + kE))
+        kernel = _incoherent_kernel_GF(
+            E_k,
+            list(zip(chi_u, chi_v)),
+            mi,
+            mj,
+            xTerms,
+            yTerms,
+            factor_fft * PSFFilter,
+            ax,
+            ay,
+        )
+        Chi_m = Chi[chi_u, chi_v][:, :, mi, mj]  # (N_components, Nf, N_magnons)
+        # E_k includes the measure dkx*dky/(2*pi)**2 of the convolution, so the
+        # field of one grid magnon is (dkx*dky/(2*pi)**2)*A and the factor
+        # (2*pi)**2/(dkx*dky) turns sum_m |.|^2 into int d^2k_m/(2*pi)^2 |A|^2
+        sigma = np.einsum("afm,abm,bfm->f", Chi_m, kernel, Chi_m.conj()).real * (
+            dxi * dyi * (2 * np.pi) ** 2 / (dkx * dky)
+        )
 
     # Return the computed scattering cross-section (1D array over sweep)
     # and optionally other intermediate results for further analysis or custom processing.
     if full_output:
         return sigma, Px, Py, Pz, Qx, Qy, Ex_scat, Ey_scat, Xi, Yi
     return sigma
+
+
+def _incoherent_kernel_GF(E_k, comps, mi, mj, xTerms, yTerms, weight, ax, ay):
+    """
+    Kernel of the thermal (incoherent) BLS signal of the Green function
+    formalism, eq. (27) of Wojewoda et al., PRB 110, 224428 (2024).
+
+    A magnon with the wavevector `k_m` (grid indices ``mi[m], mj[m]``)
+    and unit susceptibility component ``n = (u, v)`` from `comps` induces
+    the polarization ``P_u(k_p) = E_v(k_p - k_m)``, i.e. a shifted copy of
+    the incident field.  It is propagated to the detector in the same way
+    as in :func:`_signal_GF` (Green functions, NA mask, inverse Fourier
+    transform, collection spot, analyzer), which gives the detector field
+    ``B[n](r; k_m)``.  The detector field of the magnon is
+    ``A(r) = sum_n Chi[n](f, k_m) * B[n](r; k_m)``, so its intensity summed
+    over the detector is ``sum_{n, n'} Chi[n] * K[n, n', m] * conj(Chi[n'])``
+    with the frequency-independent kernel
+
+        ``K[n, n', m] = sum_r B[n](r; k_m) * conj(B[n'](r; k_m))``.
+
+    Parameters
+    ----------
+    E_k : ndarray
+        Incident field on the k-grid, shape ``(3, Nkx, Nky)``, as used in
+        the convolution of :func:`_signal_GF`.
+    comps : list[tuple[int]]
+        Nonzero components ``(u, v)`` of the susceptibility.
+    mi, mj : ndarray
+        Grid indices of the magnons, shape ``(N_magnons,)``.
+    xTerms, yTerms : ndarray
+        Factors giving the x and y components of the far field from the
+        polarization components, shape ``(3, Nkx, Nky)``.
+    weight : ndarray
+        Real-space amplitude factor of the detector (collection spot and
+        normalization of the Fourier transform), shape ``(Nkx, Nky)``.
+    ax, ay : None, complex or ndarray
+        Analyzer coefficients (see :func:`_analyzer_coefficients`).
+
+    Returns
+    -------
+    K : ndarray
+        Complex array with shape ``(len(comps), len(comps), N_magnons)``.
+
+    Notes
+    -----
+    The shift of the incident field follows the convolution in
+    :func:`_signal_GF`, i.e. ``P[p] = sum_m Chi[m] * E[p + s - m]`` with
+    ``s = (N - 1) // 2``.  For speed, the arrays are kept in the FFT
+    order (the order of the real-space points does not matter for the sum
+    over ``r``), a uniform analyzer is applied already in k-space (one
+    FFT instead of two) and only the real-space points inside the
+    collection spot enter the sum.
+    """
+    Nkx, Nky = E_k.shape[1:]
+    sx, sy = (Nkx - 1) // 2, (Nky - 1) // 2
+    Nc, Nm = len(comps), len(mi)
+    u_idx = [u for u, _ in comps]
+    v_idx = [v for _, v in comps]
+    # index permutations of ifftshift (FFT order)
+    px, py = ifftshift(np.arange(Nkx)), ifftshift(np.arange(Nky))
+    xT = ifftshift(xTerms, axes=(-2, -1))[u_idx]  # (Nc, Nkx, Nky)
+    yT = ifftshift(yTerms, axes=(-2, -1))[u_idx]
+    uniform = ax is not None and np.ndim(ax) == 0 and np.ndim(ay) == 0
+    if uniform:  # E_det = ax * Ex + ay * Ey already in k-space
+        Tk = (ax * xT + ay * yT)[:, None]  # (Nc, 1, Nkx, Nky)
+    else:  # both field components, the analyzer (if any) acts in real space
+        Tk = np.stack([xT, yT], axis=1)  # (Nc, 2, Nkx, Nky)
+    weight = ifftshift(weight)
+    keep = weight > 1e-8 * weight.max()  # points inside the collection spot
+    weight = weight[keep]
+    if ax is not None and not uniform:
+        ax = ifftshift(np.broadcast_to(ax, keep.shape))[keep]
+        ay = ifftshift(np.broadcast_to(ay, keep.shape))[keep]
+    # Zero-padded field, so that the shifted fields E_v(k_p - k_m) are
+    # windows of it (zero outside of the k-grid, as in the convolution)
+    Epad = np.zeros((3, 3 * Nkx - 2, 3 * Nky - 2), dtype=complex)
+    Epad[:, Nkx - 1 : 2 * Nkx - 1, Nky - 1 : 2 * Nky - 1] = E_k
+    # number of magnons per batch, so that a batch has ~4e6 elements
+    batch = max(1, int(4e6 // (Nc * Tk.shape[1] * Nkx * Nky)))
+    K = np.empty((Nm, Nc, Nc), dtype=complex)
+    for start in range(0, Nm, batch):
+        b = slice(start, start + batch)
+        # shifted fields E_v(k_p - k_m) of the magnons of the batch, FFT order
+        ix = (Nkx - 1 + sx - mi[b])[:, None, None] + px[None, :, None]
+        iy = (Nky - 1 + sy - mj[b])[:, None, None] + py[None, None, :]
+        Es = Epad[:, ix, iy]  # (3, M, Nkx, Nky)
+        # far field of the polarization P_u = E_v(k_p - k_m) for each (u, v)
+        F = np.moveaxis(Es[v_idx], 1, 0)[:, :, None] * Tk  # (M, Nc, c, Nkx, Nky)
+        B = np.asarray(spfft.ifft2(F, axes=(-2, -1)))[..., keep] * weight
+        if ax is not None and not uniform:  # analyzer E_det = ax * Ex + ay * Ey
+            B = ax * B[:, :, 0] + ay * B[:, :, 1]
+        B = B.reshape(B.shape[0], Nc, -1)  # (M, Nc, c * N_points)
+        K[b] = B @ B.conj().transpose(0, 2, 1)
+    return np.moveaxis(K, 0, -1)
 
 
 def _check_focal_grid(x, y, kx, ky, stacklevel=3):
