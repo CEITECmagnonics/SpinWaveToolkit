@@ -228,6 +228,8 @@ large-scale incompatible changes.  Entries marked **Breaking** may require chang
 - `bls.sph_green_function()`: a real permittivity of the magnetic layer gave NaNs for
   evanescent waves, and so also in the signals of the Green function approach (e.g. for
   `DF = [1, 1, 1]`).
+- BLS example notebooks: the outputs of the Green function examples were regenerated with the
+  corrected thermal signal.
 - `MacrospinEquilibrium.hysteresis()` switched the magnetization too early, because the
   minimization could jump over the energy barrier of the metastable state (by 1-2 % of the
   Stoner-Wohlfarth switching field with the former default `"Nelder-Mead"`, about 20 % with
