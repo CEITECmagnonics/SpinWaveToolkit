@@ -131,10 +131,11 @@ large-scale incompatible changes.  Entries marked **Breaking** may require chang
   criterion is the residual torque (above 1e-7 of the energy scale), since the flag `success` of
   SciPy is often `False` for correct results and can be `True` for wrong ones.
 - Example notebook `multilayer_dispersion_vs_TetraX`: dispersion of a CoFeB/Py/CoFeB trilayer
-  with non-collinear, tilted magnetizations in an oblique field (frequencies within 1.3 % of
+  with non-collinear, tilted magnetizations in an oblique field (frequencies within 3 % of
   TetraX) and of a 40 nm Py film modelled by 20 exchange-coupled sublayers (Damon-Eshbach mode
   and standing spin waves within 0.3 % of TetraX).  The notebook includes a workaround for
-  TetraX 2.0.0, whose setter of the interlayer-exchange constants drops a list of constants.
+  TetraX 2.0.0, whose setter of the interlayer-exchange constants drops a list of constants, and
+  a relaxation to zero torque, since the relaxations of TetraX can stop before the equilibrium.
 - Unit tests of `MultiLayerNumeric` (equivalence with `DoubleLayerNumeric` and `SingleLayer`,
   equilibria of a trilayer and of longer chains, analytical derivatives, uncoupled layers,
   reversal of the stack, thick layer from sublayers vs. `SingleLayerNumeric`).
