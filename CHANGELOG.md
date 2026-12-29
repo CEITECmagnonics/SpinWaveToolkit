@@ -288,6 +288,13 @@ large-scale incompatible changes.  Entries marked **Breaking** may require chang
   (`boundary_cond=4`), up to about 10 times for strong pinning.  It is now calculated from the
   definition in eq. (26) of Kalinikos & Slavin (1986), because eq. (A9) ibid. as printed does
   not agree with it.
+- `SingleLayer.GetDispersion()` and all quantities derived from it: wrong terms of the anisotropy
+  tensor `Na` in eq. (17b) of Kalinikos et al. (1990).  This affects anisotropies with an in-plane
+  component perpendicular to the static magnetization `M` (except for the Damon-Eshbach geometry)
+  or with an axis tilted from the film normal, e.g. by 0.46 GHz in 30 nm of NiFe with an in-plane
+  anisotropy field of 20 mT perpendicular to `M` for `k || M`.
+- `SingleLayer.GetDispersion()`: for magnetization along the film normal and in-plane anisotropy,
+  the result depended on the (irrelevant) angle `phi`.
 - `SingleLayer`: partially pinned boundary conditions with `dp = 0` (the default) gave the mode
   `n = 1` for `n = 0`; they are now the same as the unpinned ones.
 - `DoubleLayerNumeric.GetDispersion()` returned only the imaginary part of the eigenvectors

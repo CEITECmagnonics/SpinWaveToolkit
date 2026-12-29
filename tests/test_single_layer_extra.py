@@ -197,6 +197,45 @@ def test_single_mode_vs_dispersion(boundary_cond, dp, theta, Bext):
     assert np.allclose(np.sum(np.abs(v) ** 2, axis=0), 1)
 
 
+def _uniaxial(mu0Hani, theta, phi):
+    """Anisotropy tensor of a uniaxial anisotropy with the given field (T) and
+    direction of the easy axis."""
+    axis = SWT.sphr2cart(theta, phi)
+    return -mu0Hani / (SWT.MU0 * SWT.NiFe.Ms) * np.outer(axis, axis)
+
+
+@pytest.mark.parametrize(
+    "theta, phi, Bext, Na",
+    [
+        # in-plane axis perpendicular to in-plane M
+        (np.pi / 2, 0, 0.1, _uniaxial(0.02, np.pi / 2, np.pi / 2)),
+        (np.pi / 2, np.pi / 4, 0.1, _uniaxial(0.02, np.pi / 2, 3 * np.pi / 4)),
+        # tilted axis, in-plane M
+        (np.pi / 2, 0, 0.6, _uniaxial(0.3, np.pi / 4, np.pi / 2)),
+        (np.pi / 2, np.pi / 2, 0.6, _uniaxial(0.3, np.pi / 4, 0)),
+        # tilted axis, oblique M
+        (1.0, 0.7, 1.2, _uniaxial(0.2, 1.0, 2.0)),
+    ],
+)
+def test_dispersion_general_anisotropy(theta, phi, Bext, Na):
+    """`GetDispersion` uses an explicit formula, a single uncoupled mode in
+    `GetCoupledDispersion` is the same problem solved as a matrix."""
+    sl = SWT.SingleLayer(Bext, SWT.NiFe, 60e-9, K_COUPLED, theta, phi, Na=Na)
+    for n in (0, 1):
+        w_ref = sl.GetCoupledDispersion(modes=n)[0][0]
+        assert np.allclose(sl.GetDispersion(n=n), w_ref, rtol=1e-9)
+
+
+def test_dispersion_normal_magnetization_phi():
+    """`phi` is irrelevant for M along the film normal."""
+    Na = _uniaxial(0.05, np.pi / 2, 0)
+    w = [
+        SWT.SingleLayer(1.6, SWT.NiFe, 30e-9, K_COUPLED, 0, phi, Na=Na).GetDispersion()
+        for phi in (0, 0.7, np.pi / 2)
+    ]
+    assert np.allclose(w[1:], w[0], rtol=1e-9)
+
+
 @pytest.mark.parametrize("boundary_cond, dp", [(1, 0), (2, 0), (4, 1e7)])
 @pytest.mark.parametrize(
     "theta, phi, Bext",
@@ -232,9 +271,10 @@ def test_degenerate_errors():
 
 def test_backward_volume_parity():
     """Modes of opposite parity do not couple for k || M."""
-    sl = SWT.SingleLayer(0.05, SWT.NiFe, 100e-9, K_COUPLED, phi=0)
-    w_ref = np.sort([sl.GetDispersion(n=n) for n in (0, 1)], axis=0)
-    assert np.allclose(sl.GetDegenerateModes(0, 1), w_ref, rtol=1e-9)
+    for Na in (None, _uniaxial(0.02, np.pi / 2, np.pi / 2)):
+        sl = SWT.SingleLayer(0.05, SWT.NiFe, 100e-9, K_COUPLED, phi=0, Na=Na)
+        w_ref = np.sort([sl.GetDispersion(n=n) for n in (0, 1)], axis=0)
+        assert np.allclose(sl.GetDegenerateModes(0, 1), w_ref, rtol=1e-9)
 
 
 def test_second_perturbation_deprecated():

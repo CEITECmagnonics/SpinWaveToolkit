@@ -122,7 +122,7 @@ class SingleLayer:
     __GetPropagationVector
     __GetPropagationQVector
     __GetFnn
-    __GetTransverseAxes
+    __GetTransverseNa
     __GetCoupledMatrix
     __GetAk
     __GetBk
@@ -295,44 +295,6 @@ class SingleLayer:
     def Na(self, val):
         self._Na = val
         self.__update_w0()
-
-    def __tensor_in_Mframe(self, Tlab):
-        """
-        Transform tensor `Tlab` from lab frame to M frame.
-        Supports self.theta and self.phi as scalars or vectors.
-        Returns: (3,3) if scalar, (3,3,N) if broadcasted shape is (N,)
-        """
-        theta, phi = np.broadcast_arrays(self.theta, self.phi)
-        m = sphr2cart(theta, phi)  # shape (3,) or (3, N)
-        if m.ndim == 1:  # scalar case
-            zlab = np.array([0.0, 0.0, 1.0])
-            x_try = zlab - np.dot(zlab, m) * m
-            if np.linalg.norm(x_try) < 1e-14:
-                x_try = np.cross(m, np.array([1.0, 0.0, 0.0]))
-                if np.linalg.norm(x_try) < 1e-14:
-                    x_try = np.cross(m, np.array([0.0, 1.0, 0.0]))
-            x = x_try / np.linalg.norm(x_try)
-            y = np.cross(m, x)
-            rot = np.column_stack([x, y, m])  # (3,3)
-            return rot.T @ Tlab @ rot
-        # else vectorized case
-        # ### needs to be checked if works well
-        zlab = np.array([0.0, 0.0, 1.0])[:, None]  # shape (3,1)
-        x_try = zlab - np.sum(zlab * m, axis=0, keepdims=True) * m
-        mask = np.linalg.norm(x_try, axis=0) < 1e-14
-        if np.any(mask):
-            x_try[:, mask] = np.cross(
-                m[:, mask], np.array([1.0, 0.0, 0.0])[:, None], axis=0
-            )
-            mask2 = np.linalg.norm(x_try[:, mask], axis=0) < 1e-14
-            if np.any(mask2):
-                x_try[:, mask2] = np.cross(
-                    m[:, mask2], np.array([0.0, 1.0, 0.0])[:, None], axis=0
-                )
-        x = x_try / np.linalg.norm(x_try, axis=0)
-        y = np.cross(m, x, axis=0)
-        rot = np.stack([x, y, m], axis=1)  # shape (3,3,N)
-        return np.einsum("jin,jk,kln->iln", rot, Tlab, rot)
 
     def __update_w0(self):
         """
@@ -692,10 +654,11 @@ class SingleLayer:
             * (Pnn * (1 - Pnn) * np.power(np.sin(phi), 2))
             / (self.w0 + self.A * self.wM * np.power(k, 2))
         )
-        # anisotropy correction in M-frame [Eq. (17b) in KS 1990]
-        NaM = self.__tensor_in_Mframe(self.Na)
-        Nxx, Nyy = NaM[0, 0], NaM[1, 1]
-        Nxy = NaM[0, 1]  # = Nyx
+        # Anisotropy correction, eq. (17b) in Kalinikos et al. (1990).  It follows
+        # from eq. (14) ibid., but it does not agree with eq. (16b) as printed,
+        # where the last bracket should contain +2*Nxy instead of -Nxy (so there
+        # are no divisors at the Nxy terms here).
+        Nxx, Nyy, Nxy = self.__GetTransverseNa()
 
         Qn = self.w0 + self.A * self.wM * (k**2)
         sT, cT = np.sin(self.theta), np.cos(self.theta)
@@ -703,13 +666,13 @@ class SingleLayer:
         Fnna = (
             Nxx
             + Nyy
-            + (self.wM / Qn) * (Nxx * Nyy + Nyy * sT**2 - Nxy**2 / 4)
+            + (self.wM / Qn) * (Nxx * Nyy + Nyy * sT**2 - Nxy**2)
             + (self.wM / Qn)
             * Pnn
             * (
-                Nyy * (np.cos(phi) ** 2 - sT**2 * (1.0 - np.cos(phi) ** 2))
+                Nyy * (np.cos(phi) ** 2 - sT**2 * (1.0 + np.cos(phi) ** 2))
                 + Nxx * (np.sin(phi) ** 2)
-                - Nxy * (cT * np.sin(2.0 * phi)) / 2
+                - Nxy * cT * np.sin(2.0 * phi)
             )
         )
         return Fnn + Fnna
@@ -756,21 +719,27 @@ class SingleLayer:
             return f, self.GetCoupledDispersion(modes=(n,), nT=nT)[1][:, 0]
         return f
 
-    def __GetTransverseAxes(self):
-        """Unit vectors perpendicular to the static magnetization in the
-        lab frame: `e_oop` in the plane given by M and the film normal
-        (pointing up), and the in-plane ``e_ip = m x e_oop``.
+    def __GetTransverseNa(self):
+        """Components `Nxx`, `Nyy` and `Nxy` of the anisotropy tensor
+        perpendicular to the static magnetization M.
+
+        The axis x (out-of-plane) lies in the plane given by M and the
+        film normal and points up, and ``y = m x x`` (in-plane) lies in
+        the film plane.
         """
         theta, phi = np.broadcast_arrays(self.theta, self.phi)
-        e_oop = np.array(
+        x = np.array(
             [
                 -np.cos(theta) * np.cos(phi),
                 -np.cos(theta) * np.sin(phi),
                 np.sin(theta),
             ]
         )
-        e_ip = np.array([np.sin(phi), -np.cos(phi), np.zeros(phi.shape)])
-        return e_oop, e_ip
+        y = np.array([np.sin(phi), -np.cos(phi), np.zeros(phi.shape)])
+        return tuple(
+            np.einsum("i...,ij,j...->...", a, self.Na, b)
+            for a, b in ((x, x), (y, y), (x, y))
+        )
 
     def __GetCoupledMatrix(self, modes, nT):
         """Build the system matrix of the coupled thickness `modes` from
@@ -790,12 +759,7 @@ class SingleLayer:
         C = cT * sP * cP
         D = -2 * sT * sP
         E = sP**2
-        # Anisotropy tensor in the transverse axes
-        e_oop, e_ip = self.__GetTransverseAxes()
-        Noo, Nii, Noi = (
-            np.einsum("i...,ij,j...->...", a, self.Na, b)
-            for a, b in ((e_oop, e_oop), (e_ip, e_ip), (e_oop, e_ip))
-        )
+        Noo, Nii, Noi = self.__GetTransverseNa()  # anisotropy
 
         entries = []  # (row, column, value)
         for i, n in enumerate(modes):
@@ -1076,12 +1040,7 @@ class SingleLayer:
                 + "(theta = pi/2, phi = +-pi/2) and forward volume (theta = 0) "
                 + "geometries. Use `GetDegenerateModes` instead."
             )
-        axes = self.__GetTransverseAxes()
-        if any(
-            np.any(np.abs(np.einsum("i...,ij,j...->...", a, self.Na, b)) > 1e-12)
-            for a in axes
-            for b in axes
-        ):
+        if any(np.any(np.abs(Nij) > 1e-12) for Nij in self.__GetTransverseNa()):
             raise ValueError(
                 "The analytical formulas do not include anisotropy perpendicular to "
                 + "the static magnetization. Use `GetDegenerateModes` instead."
