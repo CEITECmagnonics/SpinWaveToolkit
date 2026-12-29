@@ -94,6 +94,40 @@ def test_bloch_function(cls):
     assert np.array_equal(w, SWT.bloch_function(w_disp, lifetime, Nf=20, margin=0.5)[0])
 
 
+@pytest.mark.parametrize("n, nc", [(0, 1), (1, 0), (0, 3), (1, 2), (2, 3)])
+def test_single_layer_q_unpinned(n, nc):
+    """Q of unpinned modes agrees with its definition, eq. (26) in Kalinikos &
+    Slavin (1986), for modes normalized by eq. (19).  Eq. (A13) ibid. misses
+    the norm for ``n = 0`` or ``nc = 0``."""
+    d, kxi = 100e-9, np.array([1e6, 5e6, 15e6])
+
+    def mode(i, z):
+        return np.cos(i * np.pi * z / d) * (1 if i == 0 else np.sqrt(2))
+
+    # G_Q changes sign at z = zc, so integrate over zc < z only (zc = z*t)
+    x, wx = np.polynomial.legendre.leggauss(40)
+    x, wx = (x + 1) / 2, wx / 2
+    z, t = np.meshgrid(x * d, x, indexing="ij")
+    weights = np.outer(wx, wx) * d * z
+    antisym = mode(n, z) * mode(nc, z * t) - mode(n, z * t) * mode(nc, z)
+    q_ref = [
+        np.sum(weights * k / 2 * np.exp(-k * z * (1 - t)) * antisym) / (2 * d)
+        for k in kxi
+    ]
+    sl = SWT.SingleLayer(0.05, SWT.NiFe, d, kxi)
+    q = sl._SingleLayer__GetPropagationQVector(n=n, nc=nc)
+    assert np.allclose(q, q_ref, rtol=1e-10)
+
+
+def test_second_perturbation_vs_numeric():
+    """Two coupled modes (DE geometry) are the same problem as
+    `SingleLayerNumeric` with ``N=2``."""
+    args = (0.05, SWT.NiFe, 100e-9, np.linspace(1e5, 20e6, 50))
+    w = SWT.SingleLayer(*args).GetSecondPerturbation(0, 1)
+    w_ref = SWT.SingleLayerNumeric(*args, N=2).GetDispersion()[0]
+    assert np.allclose(w, w_ref, rtol=1e-10)
+
+
 def test_single_layer_parametric_pumping():
     sl = SWT.SingleLayer(0.05, SWT.NiFe, 30e-9, np.linspace(1e5, 20e6, 50))
     ell = sl.GetEllipticity()

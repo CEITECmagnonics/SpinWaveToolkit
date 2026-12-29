@@ -520,6 +520,12 @@ class SingleLayer:
         kc = np.sqrt(np.power(kxi, 2) + kappac**2)
         # Totally unpinned boundary conditions
         if self.boundary_cond == 1:
+            # The norm 1/sqrt((1 + delta_0n)*(1 + delta_0nc)) is missing in
+            # eq. (A13) of Kalinikos & Slavin (1986), although eq. (A12) for P
+            # contains it.  It follows from the definition of Q in eq. (26)
+            # with the modes normalized according to eq. (19), so it is
+            # intentionally included here.
+            norm = 1 / np.sqrt((1 + (n == 0)) * (1 + (nc == 0)))
             Fn = 2 / (kxi * self.d) * (1 - (-1) ** n * np.exp(-kxi * self.d))
             Qnn = (
                 kxi**2
@@ -529,6 +535,7 @@ class SingleLayer:
                     - kxi**2 / (2 * k**2) * Fn
                 )
                 * ((1 - (-1) ** (n + nc)) / 2)
+                * norm
             )
         # Partially pinned boundary conditions
         elif self.boundary_cond == 4:

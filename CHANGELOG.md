@@ -257,6 +257,9 @@ large-scale incompatible changes.  Entries marked **Breaking** may require chang
 - `GetBlochFunction()` of `SingleLayer`, `SingleLayerNumeric`, `DoubleLayerNumeric` and
   `SingleLayerSCcoupled` weights the Bloch function by `sqrt(2*n_BE)` instead of `n_BE`.
 - `SingleLayer.phi` has now a property/setter form with `__update_w0()` call after value update.
+- `SingleLayer.GetSecondPerturbation()`: the coupling of the `n = 0` mode with odd modes was
+  `sqrt(2)` times too strong for unpinned boundary conditions, because the normalization factor
+  of `Q` is missing in eq. (A13) of Kalinikos & Slavin (1986).
 - `DoubleLayerNumeric.GetDispersion()` returned only the imaginary part of the eigenvectors
   (multiplied by `gamma*MU0`), i.e. the in-plane amplitudes were always zero.  It now returns
   the complex eigenvectors with unit norm, ordered as (in-plane, out-of-plane) amplitudes of
