@@ -577,6 +577,8 @@ class SingleLayer:
                 kappa = 1
             if kappac == 0:
                 kappac = 1
+            k = np.sqrt(np.power(kxi, 2) + kappa**2)
+            kc = np.sqrt(np.power(kxi, 2) + kappac**2)
             An = np.sqrt(
                 2
                 * (
@@ -603,55 +605,28 @@ class SingleLayer:
                 )
                 ** -1
             )
-            Qnn = (
-                kxi
-                * An
-                * Anc
-                / (2 * self.d * k**2 * kc**2)
-                * (
-                    (kxi**2 - dp**2)
-                    * np.exp(-kxi * self.d)
-                    * (np.cos(kappa * self.d) - np.cos(kappac * self.d))
-                    + (kxi - dp)
-                    * np.exp(-kxi * self.d)
-                    * (
-                        (dp * kxi - kappa**2) * np.sin(kappa * self.d) / kappa
-                        - (dp * kxi - kappac**2) * np.sin(kappac * self.d) / kappac
-                    )
-                    + (kxi - dp)
-                    * (
-                        (dp * kxi - kappac**2)
-                        * np.cos(kappa * self.d)
-                        * np.sin(kappac * self.d)
-                        / kappac
-                        - (dp * kxi - kappa**2)
-                        * np.cos(kappac * self.d)
-                        * np.sin(kappa * self.d)
-                        / kappa
-                    )
-                    + (
-                        1
-                        - np.cos(kappac * self.d)
-                        * np.cos(kappa * self.d)
-                        * 2
-                        * (
-                            kxi**2 * dp**2
-                            + kappa**2 * kappac**2
-                            + (kappac**2 + kappa**2) * (kxi**2 + dp**2)
-                        )
-                        / (kappac**2 - kappa**2)
-                        - np.sin(kappa * self.d)
-                        * np.sin(kappac**2 * self.d)
-                        / (kappa * kappac * (kappac**2 - kappa**2))
-                        * (
-                            dp * kxi * (kappa**4 + kappac**4)
-                            + (dp**2 * kxi**2 - kappa**2 * kappac**2)
-                            * (kappa**2 + kappac**2)
-                            - 2 * kappa**2 * kappac**2 * (dp**2 + kxi**2 - dp * kxi)
-                        )
-                    )
-                )
+            # Eq. (A9) of Kalinikos & Slavin (1986) as printed does not agree with
+            # the definition of Q in eq. (26), so Q is integrated here directly.
+            # Mode profile (14) and its derivative at both surfaces:
+            sin, cos = np.sin(kappa * self.d), np.cos(kappa * self.d)
+            sinc, cosc = np.sin(kappac * self.d), np.cos(kappac * self.d)
+            f0, df0 = An, An * dp
+            fd, dfd = An * (cos + dp / kappa * sin), An * (dp * cos - kappa * sin)
+            g0, dg0 = Anc, Anc * dp
+            gd = Anc * (cosc + dp / kappac * sinc)
+            dgd = Anc * (dp * cosc - kappac * sinc)
+            # Inner integral over the mode nc, with u = exp(-kxi*z) and
+            # v = exp(-kxi*(d - z)):  -kxi/kc**2*g'(z) + cu*u(z) - cv*v(z)
+            cu = kxi * (dg0 - kxi * g0) / (2 * kc**2)
+            cv = -kxi * (dgd + kxi * gd) / (2 * kc**2)
+            # Outer integrals of the mode n with g', u and v
+            exp = np.exp(-kxi * self.d)
+            int_dg = (dfd * dgd - df0 * dg0 + kappac**2 * (fd * gd - f0 * g0)) / (
+                kappac**2 - kappa**2
             )
+            int_u = (kxi * f0 + df0 - (kxi * fd + dfd) * exp) / k**2
+            int_v = (kxi * fd - dfd - (kxi * f0 - df0) * exp) / k**2
+            Qnn = (-kxi / kc**2 * int_dg + cu * int_u - cv * int_v) / (2 * self.d)
         else:
             raise ValueError("Sorry, there is no boundary condition with this number.")
         return Qnn
@@ -664,6 +639,8 @@ class SingleLayer:
         n : int
             Quantization number.
         """
+        if self.dp == 0:  # unpinned, kappa = 0 for n = 0 is not found below
+            return n * np.pi / self.d
 
         def trans_eq(kappa, d, dp):
             e = (kappa**2 - dp**2) * np.tan(kappa * d) - kappa * dp * 2

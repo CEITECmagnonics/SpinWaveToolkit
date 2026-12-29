@@ -270,6 +270,12 @@ large-scale incompatible changes.  Entries marked **Breaking** may require chang
   from it (e.g. by up to 1.2 GHz for `n = 1` in 100 nm of NiFe in the DE geometry).
 - `SingleLayer.GetSecondPerturbation()` failed for totally pinned boundary conditions, because
   `Q` was not implemented; it now follows eq. (A11) ibid.
+- `SingleLayer.GetSecondPerturbation()`: wrong `Q` for partially pinned boundary conditions
+  (`boundary_cond=4`), up to about 10 times for strong pinning.  It is now calculated from the
+  definition in eq. (26) of Kalinikos & Slavin (1986), because eq. (A9) ibid. as printed does
+  not agree with it.
+- `SingleLayer`: partially pinned boundary conditions with `dp = 0` (the default) gave the mode
+  `n = 1` for `n = 0`; they are now the same as the unpinned ones.
 - `DoubleLayerNumeric.GetDispersion()` returned only the imaginary part of the eigenvectors
   (multiplied by `gamma*MU0`), i.e. the in-plane amplitudes were always zero.  It now returns
   the complex eigenvectors with unit norm, ordered as (in-plane, out-of-plane) amplitudes of
