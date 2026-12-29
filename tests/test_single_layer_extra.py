@@ -94,29 +94,52 @@ def test_bloch_function(cls):
     assert np.array_equal(w, SWT.bloch_function(w_disp, lifetime, Nf=20, margin=0.5)[0])
 
 
-@pytest.mark.parametrize("n, nc", [(0, 1), (1, 0), (0, 3), (1, 2), (2, 3)])
-def test_single_layer_q_unpinned(n, nc):
-    """Q of unpinned modes agrees with its definition, eq. (26) in Kalinikos &
-    Slavin (1986), for modes normalized by eq. (19).  Eq. (A13) ibid. misses
-    the norm for ``n = 0`` or ``nc = 0``."""
+@pytest.mark.parametrize("boundary_cond", [1, 2])
+@pytest.mark.parametrize("n", range(4))
+@pytest.mark.parametrize("nc", range(4))
+def test_single_layer_pq_definition(boundary_cond, n, nc):
+    """P and Q of unpinned and pinned modes agree with their definitions,
+    eqs. (25), (26) in Kalinikos & Slavin (1986), for modes normalized by
+    eq. (19).  Eq. (A13) ibid. (unpinned Q) misses the norm for ``n = 0`` or
+    ``nc = 0``."""
+    if boundary_cond == 2 and 0 in (n, nc):
+        pytest.skip("pinned modes start from n = 1")
     d, kxi = 100e-9, np.array([1e6, 5e6, 15e6])
 
     def mode(i, z):
-        return np.cos(i * np.pi * z / d) * (1 if i == 0 else np.sqrt(2))
+        func = np.cos if boundary_cond == 1 else np.sin
+        return func(i * np.pi * z / d) * (1 if i == 0 else np.sqrt(2))
 
-    # G_Q changes sign at z = zc, so integrate over zc < z only (zc = z*t)
+    # integrate over zc < z only (zc = z*t), where the kernels are smooth
     x, wx = np.polynomial.legendre.leggauss(40)
     x, wx = (x + 1) / 2, wx / 2
     z, t = np.meshgrid(x * d, x, indexing="ij")
     weights = np.outer(wx, wx) * d * z
-    antisym = mode(n, z) * mode(nc, z * t) - mode(n, z * t) * mode(nc, z)
-    q_ref = [
-        np.sum(weights * k / 2 * np.exp(-k * z * (1 - t)) * antisym) / (2 * d)
-        for k in kxi
-    ]
-    sl = SWT.SingleLayer(0.05, SWT.NiFe, d, kxi)
-    q = sl._SingleLayer__GetPropagationQVector(n=n, nc=nc)
-    assert np.allclose(q, q_ref, rtol=1e-10)
+    direct = mode(n, z) * mode(nc, z * t)
+    swapped = mode(n, z * t) * mode(nc, z)
+    kernel = [weights * k / 2 * np.exp(-k * z * (1 - t)) for k in kxi]
+    p_ref = [np.sum(g * (direct + swapped)) / d for g in kernel]
+    q_ref = [np.sum(g * (direct - swapped)) / (2 * d) for g in kernel]
+
+    sl = SWT.SingleLayer(0.05, SWT.NiFe, d, kxi, boundary_cond=boundary_cond)
+    p = sl._SingleLayer__GetPropagationVector(n=n, nc=nc)
+    assert np.allclose(p, p_ref, rtol=1e-10, atol=1e-13)
+    if n != nc:
+        q = sl._SingleLayer__GetPropagationQVector(n=n, nc=nc)
+        assert np.allclose(q, q_ref, rtol=1e-10, atol=1e-13)
+
+
+@pytest.mark.parametrize("phi", [0, np.pi / 2])
+def test_pinned_dispersion_limit(phi):
+    """Totally pinned modes are the limit of strong partial pinning (with the
+    modes numbered from 1 instead of 0)."""
+    args = (0.05, SWT.NiFe, 100e-9, np.linspace(1e5, 20e6, 50), np.pi / 2, phi)
+    pinned = SWT.SingleLayer(*args, boundary_cond=2)
+    partial = SWT.SingleLayer(*args, boundary_cond=4, dp=1e12)
+    for n in range(1, 4):
+        assert np.allclose(
+            pinned.GetDispersion(n=n), partial.GetDispersion(n=n - 1), rtol=1e-4
+        )
 
 
 def test_second_perturbation_vs_numeric():

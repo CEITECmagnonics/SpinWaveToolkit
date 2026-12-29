@@ -389,12 +389,13 @@ class SingleLayer:
                 ) * Fn
             else:
                 Pnn = -(kxi**4) / (k**2 * kc**2) * ((1 + (-1) ** (n + nc)) / 2) * Fn
-        # Totally pinned boundary condition
+        # Totally pinned boundary condition, eq. (A10) in Kalinikos & Slavin
+        # (1986), valid for n, nc >= 1
         elif self.boundary_cond == 2:
             if n == nc:
                 Pnn = (kxi**2) / (kc**2) + (kxi**2) / (k**2) * (
                     kappa * kappac
-                ) / (kc**2) * (1 + (-1) ** (n + nc) / 2) * 2 / (kxi * self.d) * (
+                ) / (kc**2) * ((1 + (-1) ** (n + nc)) / 2) * 2 / (kxi * self.d) * (
                     1 - (-1) ** n * np.exp(-kxi * self.d)
                 )
             else:
@@ -403,7 +404,7 @@ class SingleLayer:
                     / (k**2)
                     * (kappa * kappac)
                     / (kc**2)
-                    * (1 + (-1) ** (n + nc) / 2)
+                    * ((1 + (-1) ** (n + nc)) / 2)
                     * 2
                     / (kxi * self.d)
                     * (1 - (-1) ** n * np.exp(-kxi * self.d))
@@ -536,6 +537,19 @@ class SingleLayer:
                 )
                 * ((1 - (-1) ** (n + nc)) / 2)
                 * norm
+            )
+        # Totally pinned boundary conditions, eq. (A11) in Kalinikos & Slavin
+        # (1986), valid for n, nc >= 1
+        elif self.boundary_cond == 2:
+            Fn = 2 / (kxi * self.d) * (1 - (-1) ** n * np.exp(-kxi * self.d))
+            Qnn = (
+                kxi**2
+                / kc**2
+                * (
+                    kappa * kappac / (kappac**2 - kappa**2) * 2 / (kxi * self.d)
+                    + kappa * kappac / (2 * k**2) * Fn
+                )
+                * ((1 - (-1) ** (n + nc)) / 2)
             )
         # Partially pinned boundary conditions
         elif self.boundary_cond == 4:

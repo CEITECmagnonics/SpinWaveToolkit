@@ -260,6 +260,12 @@ large-scale incompatible changes.  Entries marked **Breaking** may require chang
 - `SingleLayer.GetSecondPerturbation()`: the coupling of the `n = 0` mode with odd modes was
   `sqrt(2)` times too strong for unpinned boundary conditions, because the normalization factor
   of `Q` is missing in eq. (A13) of Kalinikos & Slavin (1986).
+- `SingleLayer`: the dipolar matrix element `P` for totally pinned boundary conditions
+  (`boundary_cond=2`) had a misplaced bracket with respect to eq. (A10) of Kalinikos & Slavin
+  (1986).  This changes the dispersion of pinned modes with `n >= 1` and all quantities derived
+  from it (e.g. by up to 1.2 GHz for `n = 1` in 100 nm of NiFe in the DE geometry).
+- `SingleLayer.GetSecondPerturbation()` failed for totally pinned boundary conditions, because
+  `Q` was not implemented; it now follows eq. (A11) ibid.
 - `DoubleLayerNumeric.GetDispersion()` returned only the imaginary part of the eigenvectors
   (multiplied by `gamma*MU0`), i.e. the in-plane amplitudes were always zero.  It now returns
   the complex eigenvectors with unit norm, ordered as (in-plane, out-of-plane) amplitudes of
