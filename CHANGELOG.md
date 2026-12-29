@@ -119,7 +119,8 @@ large-scale incompatible changes.  Entries marked **Breaking** may require chang
   (generalization of `DoubleLayerNumeric`, identical results for two layers).  Per-layer
   parameters (`material`, `d`, `Ku`, `phiAnis`, `Ks`, `phiInit`, `thetaInit`) are sequences of
   length L, per-interface parameters (`s`, `Jbl`, `Jbq`, `JblDyn`, `JbqDyn`) sequences of length
-  L - 1 (scalars are repeated).  Dipolar coupling of all pairs of layers, bilinear and
+  L - 1 (scalars are repeated); `JblDyn` and `JbqDyn` follow later changes of `Jbl` and `Jbq`
+  unless they are set explicitly.  Dipolar coupling of all pairs of layers, bilinear and
   biquadratic interlayer exchange of neighboring layers, equilibria for arbitrary directions
   (`GetEquilibrium()`, `GetPhis()`, `find_equilibria()` with random starting points for many
   layers), `GetFreeEnergy()`, `GetDispersion()` returning `(L, N)` frequencies and
@@ -241,6 +242,9 @@ large-scale incompatible changes.  Entries marked **Breaking** may require chang
 - `DoubleLayerNumeric`: a partially out-of-plane field (`theta != pi/2`) was silently treated as
   the smaller in-plane field `Bext*sin(theta)` (in-plane equilibrium and dispersion); the
   out-of-plane component is now included (see Added).
+- `DoubleLayerNumeric`: `JblDyn` and `JbqDyn` not given by the user (`None`) kept their initial
+  values when `Jbl` or `Jbq` was changed after the construction, so the frequencies in sweeps of
+  the coupling were wrong.  They now follow `Jbl` and `Jbq` unless they are set explicitly.
 - `DoubleLayerNumeric.GetLifetime()`: division by zero for `Bext = 0` (an absolute field step is
   used now in such case); the docstring warns that the formula is not meaningful for the antiparallel and
   scissors states of a SAF (related to [#22]: `DoubleLayerNumeric` only and still incomplete).

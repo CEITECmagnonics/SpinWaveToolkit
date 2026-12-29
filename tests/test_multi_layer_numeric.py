@@ -93,6 +93,29 @@ class TestParameters:
         with pytest.raises(ValueError):
             ml.GetFreeEnergy([0.0, 0.0])
 
+    def test_dynamic_coupling_link(self):
+        """`JblDyn`, `JbqDyn` follow `Jbl`, `Jbq` changed after the
+        construction, unless they are set explicitly."""
+        new = dict(Jbl=[-0.8e-3, 0.3e-3], Jbq=[-0.1e-3, -0.02e-3])
+        ref = _trilayer(**new).GetDispersion()[0]
+        ml = _trilayer(Jbl=0, Jbq=0)
+        ml.Jbl, ml.Jbq = new["Jbl"], new["Jbq"]
+        assert np.array_equal(ml.JblDyn, ml.Jbl) and np.array_equal(ml.JbqDyn, ml.Jbq)
+        assert np.allclose(ml.GetDispersion()[0], ref, rtol=1e-9)
+        ml.Jbl[0] = -0.5e-3  # (a single element)
+        assert ml.JblDyn[0] == -0.5e-3
+        with pytest.raises(ValueError, match="read-only"):
+            ml.JblDyn[0] = 0.0  # (would change also the static coupling)
+
+        # explicit values, given in the constructor or later
+        dyn = _trilayer(JblDyn=-0.1e-3)
+        ml.JblDyn = -0.1e-3
+        for m in (dyn, ml):
+            m.Jbl = -0.7e-3
+            assert np.allclose(m.JblDyn, -0.1e-3) and np.allclose(m.Jbl, -0.7e-3)
+        ml.JblDyn = None  # (linked again)
+        assert np.array_equal(ml.JblDyn, ml.Jbl)
+
 
 class TestDoubleLayerEquivalence:
     @pytest.mark.parametrize("theta", [np.pi / 2, 1.0])

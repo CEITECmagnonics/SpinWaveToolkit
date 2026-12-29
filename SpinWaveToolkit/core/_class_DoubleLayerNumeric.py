@@ -110,10 +110,12 @@ class DoubleLayerNumeric:
         layer.  If None, same as `Ku` (initially).
     JblDyn : float or None
         (J/m^2) dynamic bilinear RKKY coupling parameter.
-        If None, same as `Jbl`.
+        If None, same as `Jbl`, also when `Jbl` is changed later (e.g.
+        in a parameter sweep).  Setting the attribute to a value ends
+        this link, setting it to None restores it.
     JbqDyn : float or None
         (J/m^2) dynamic biquadratic RKKY coupling parameter.
-        If None, same as `Jbq`.
+        If None, same as `Jbq` (linked in the same way as `JblDyn`).
     phiAnis1, phiAnis2 : float, optional
         (rad) uniaxial anisotropy axis in-plane angle (from Bext) of
         the first and second layer.  Default is 0 (along Bext).
@@ -283,11 +285,7 @@ class DoubleLayerNumeric:
         self.s = s
         self.Jbl = Jbl
         self.Jbq = Jbq
-        if JblDyn is None:
-            JblDyn = Jbl
-        if JbqDyn is None:
-            JbqDyn = Jbq
-        self.JblDyn = JblDyn
+        self.JblDyn = JblDyn  # (None: linked to Jbl, Jbq)
         self.JbqDyn = JbqDyn
 
     @property
@@ -400,6 +398,24 @@ class DoubleLayerNumeric:
     def Ks2(self, val):
         self._Ks2 = val
         self.Hs2 = 2 * val / self.Ms2 / MU0
+
+    @property
+    def JblDyn(self):
+        """Dynamic bilinear coupling (J/m^2), same as `Jbl` if set to None."""
+        return self.Jbl if self._JblDyn is None else self._JblDyn
+
+    @JblDyn.setter
+    def JblDyn(self, val):
+        self._JblDyn = val
+
+    @property
+    def JbqDyn(self):
+        """Dynamic biquadratic coupling (J/m^2), same as `Jbq` if set to None."""
+        return self.Jbq if self._JbqDyn is None else self._JbqDyn
+
+    @JbqDyn.setter
+    def JbqDyn(self, val):
+        self._JbqDyn = val
 
     # ------------------------------------------------------------------
     # dispersion

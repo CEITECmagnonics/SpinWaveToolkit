@@ -375,6 +375,22 @@ class TestDispersion:
         # nonreciprocal: the test is not trivial
         assert np.abs(wa[0] - wa[0][::-1]).max() > 0.1 * wa[0].max()
 
+    def test_dynamic_coupling_link(self):
+        """`JblDyn`, `JbqDyn` follow `Jbl`, `Jbq` changed after the
+        construction, unless they are set explicitly."""
+        ref = _saf(Jbl=-0.8e-3, Jbq=-0.1e-3).GetDispersion()[0]
+        dln = _saf(Jbl=0)
+        dln.Jbl, dln.Jbq = -0.8e-3, -0.1e-3
+        assert dln.JblDyn == -0.8e-3 and dln.JbqDyn == -0.1e-3
+        assert np.allclose(dln.GetDispersion()[0], ref, rtol=1e-9)
+        # explicit values, given in the constructor or later
+        dln.JblDyn, dln.JbqDyn = -0.2e-3, 0.0
+        for obj in (dln, _saf(JblDyn=-0.2e-3, JbqDyn=0.0)):
+            obj.Jbl, obj.Jbq = -0.5e-3, -0.05e-3
+            assert obj.JblDyn == -0.2e-3 and obj.JbqDyn == 0
+        dln.JblDyn = dln.JbqDyn = None  # (linked again)
+        assert dln.JblDyn == -0.5e-3 and dln.JbqDyn == -0.05e-3
+
     def test_given_angles(self):
         """`angles` overrides the equilibrium (e.g. the other scissors
         state), mirroring the nonreciprocity."""

@@ -47,11 +47,17 @@ _N_DESCENT = 2000
 class _LayerParameter:
     """Descriptor of a per-layer (or per-interface) parameter of
     `MultiLayerNumeric`, stored as a float array of length ``L`` (or
-    ``L - 1``); a scalar is repeated for all layers (interfaces)."""
+    ``L - 1``); a scalar is repeated for all layers (interfaces).
 
-    def __init__(self, doc, interface=False):
+    If `follows` (name of another parameter) is given, the value None
+    links the parameter to the other one, i.e. its current value is
+    returned (as a read-only view, so that the other parameter cannot be
+    changed by accident through this one)."""
+
+    def __init__(self, doc, interface=False, follows=None):
         self.__doc__ = doc
         self.interface = interface
+        self.follows = follows
         self.name = self.private = None
 
     def __set_name__(self, owner, name):
@@ -60,9 +66,16 @@ class _LayerParameter:
     def __get__(self, obj, objtype=None):
         if obj is None:
             return self
-        return getattr(obj, self.private)
+        arr = getattr(obj, self.private)
+        if arr is None:  # (linked to another parameter)
+            arr = getattr(obj, self.follows).view()
+            arr.flags.writeable = False
+        return arr
 
     def __set__(self, obj, val):
+        if val is None and self.follows is not None:
+            setattr(obj, self.private, None)
+            return
         n = obj.nlayers - 1 if self.interface else obj.nlayers
         arr = np.array(val, dtype=float)
         if arr.ndim == 0:
@@ -165,7 +178,10 @@ class MultiLayerNumeric:
         (J/m^2) dynamic bilinear and biquadratic RKKY coupling
         parameters (used in the system matrix of :meth:`GetDispersion`,
         while `Jbl`, `Jbq` determine the equilibrium).  If None, same
-        as `Jbl` and `Jbq`, respectively.  Default is None.
+        as `Jbl` and `Jbq`, respectively, also when these are changed
+        later (e.g. in a parameter sweep).  Setting the attribute to a
+        value ends this link, setting it to None restores it.  Default
+        is None.
     Ku : float or sequence of float, optional
         (J/m^3) in-plane uniaxial anisotropy strengths of the layers.
         Default is 0.
@@ -341,8 +357,8 @@ class MultiLayerNumeric:
         self.s = s
         self.Jbl = Jbl
         self.Jbq = Jbq
-        self.JblDyn = Jbl if JblDyn is None else JblDyn
-        self.JbqDyn = Jbq if JbqDyn is None else JbqDyn
+        self.JblDyn = JblDyn  # (None: linked to Jbl, Jbq)
+        self.JbqDyn = JbqDyn
 
     # ------------------------------------------------------------------
     # parameters
@@ -381,12 +397,16 @@ class MultiLayerNumeric:
         "Biquadratic interlayer coupling (J/m^2) of the interfaces.", interface=True
     )
     JblDyn = _LayerParameter(
-        "Dynamic bilinear interlayer coupling (J/m^2) of the interfaces.",
+        "Dynamic bilinear interlayer coupling (J/m^2) of the interfaces "
+        + "(None: same as `Jbl`).",
         interface=True,
+        follows="Jbl",
     )
     JbqDyn = _LayerParameter(
-        "Dynamic biquadratic interlayer coupling (J/m^2) of the interfaces.",
+        "Dynamic biquadratic interlayer coupling (J/m^2) of the interfaces "
+        + "(None: same as `Jbq`).",
         interface=True,
+        follows="Jbq",
     )
 
     @property
