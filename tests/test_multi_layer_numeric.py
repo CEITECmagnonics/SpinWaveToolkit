@@ -233,7 +233,8 @@ class TestEquilibrium:
         a failure due to the round-off."""
         rng = np.random.default_rng(1)
         with warnings.catch_warnings():
-            warnings.simplefilter("error")
+            # (only RuntimeWarning, not e.g. deprecations inside SciPy)
+            warnings.simplefilter("error", RuntimeWarning)
             for _ in range(20):
                 ml = _trilayer(
                     phiInit=rng.uniform(-3, 3, 3), thetaInit=rng.uniform(0.2, 2.9, 3)
