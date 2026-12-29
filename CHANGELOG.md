@@ -122,9 +122,23 @@ large-scale incompatible changes.  Entries marked **Breaking** may require chang
 - `Material.copy()`: independent copy of a material, optionally with changed parameters
   (e.g. ``SWT.NiFe.copy(Ms=900e3)``), so that parameter sweeps do not modify the predefined
   materials ([#67]).  Used in the example `FMR_with_PMA`.
+- `SingleLayer.GetCoupledDispersion()`: frequencies and mode profiles of any number of thickness
+  modes coupled by the dipolar interaction (eqs. (22)-(32) in Kalinikos & Slavin (1986)), for any
+  direction of the static magnetization, any anisotropy tensor `Na`, and unpinned, totally pinned
+  and partially pinned boundary conditions.
+- `SingleLayer.GetDegenerateModes()`: frequencies of two coupled modes for any direction of the
+  static magnetization.  It replaces `GetSecondPerturbation()`, whose results were wrong for
+  in-plane magnetization other than in the Damon-Eshbach geometry (e.g. `phi = 0`).
+- `SingleLayer.GetDegenerateModesAnalytic()`: the original analytical formulas of
+  `GetSecondPerturbation()`; it raises an error if they are not valid (geometries other than
+  Damon-Eshbach and forward volume, or anisotropy perpendicular to the magnetization).
+- `SingleLayer.GetDispersion()`: parameter `return_profiles` to return also the out-of-plane and
+  in-plane amplitudes of the dynamic magnetization.
 
 ### Changed
 
+- **Breaking:** Python 3.10 or newer is required (previously 3.7).  Python 3.14 is now tested
+  and supported.
 - **Breaking:** `ObjectiveLens.getFocalField()`, `getFocalFieldRad()` and `getFocalFieldAzm()`
   return the field components indexed as `[ix, iy]` (previously `[iy, ix]`), consistently with
   `getPupilField()`, `rotate_field()` and the BLS functions.  Transpose the arrays in code that
@@ -198,6 +212,10 @@ large-scale incompatible changes.  Entries marked **Breaking** may require chang
   of the two layers are swapped to keep the same physical system and results).
 - Example `macrospin_equilibrium_histloop`: no explicit `scipy_kwargs` in the hysteresis loops,
   demonstration of `find_equilibria()`.
+- **Breaking** `SingleLayer`: mode `n = 0` raises a `ValueError` for totally pinned boundary
+  conditions (`boundary_cond=2`), because pinned modes are numbered from `n = 1`.  Note that
+  `n = 0` is the default of most methods; the results were meaningless.  The basic example in
+  the README and docstrings used this combination and is now for unpinned boundary conditions.
 
 ### Deprecated
 
@@ -208,6 +226,8 @@ large-scale incompatible changes.  Entries marked **Breaking** may require chang
   angles); they will be removed in version 1.6.
 - `DoubleLayerNumeric.GetBlochFunction()`: parameter `lifeTime`, renamed to `lifetime` (as in
   the other classes); the old name will be removed in version 1.6.
+- `SingleLayer.GetSecondPerturbation()`, renamed to `GetDegenerateModes()`; the old name will be
+  removed in version 1.6.
 
 ### Fixed
 
@@ -257,6 +277,28 @@ large-scale incompatible changes.  Entries marked **Breaking** may require chang
 - `GetBlochFunction()` of `SingleLayer`, `SingleLayerNumeric`, `DoubleLayerNumeric` and
   `SingleLayerSCcoupled` weights the Bloch function by `sqrt(2*n_BE)` instead of `n_BE`.
 - `SingleLayer.phi` has now a property/setter form with `__update_w0()` call after value update.
+- `SingleLayer.GetSecondPerturbation()`: the coupling of the `n = 0` mode with odd modes was
+  `sqrt(2)` times too strong for unpinned boundary conditions, because the normalization factor
+  of `Q` is missing in eq. (A13) of Kalinikos & Slavin (1986).
+- `SingleLayer`: the dipolar matrix element `P` for totally pinned boundary conditions
+  (`boundary_cond=2`) had a misplaced bracket with respect to eq. (A10) of Kalinikos & Slavin
+  (1986).  This changes the dispersion of pinned modes with `n >= 1` and all quantities derived
+  from it (e.g. by up to 1.2 GHz for `n = 1` in 100 nm of NiFe in the DE geometry).
+- `SingleLayer.GetSecondPerturbation()` failed for totally pinned boundary conditions, because
+  `Q` was not implemented; it now follows eq. (A11) ibid.
+- `SingleLayer.GetSecondPerturbation()`: wrong `Q` for partially pinned boundary conditions
+  (`boundary_cond=4`), up to about 10 times for strong pinning.  It is now calculated from the
+  definition in eq. (26) of Kalinikos & Slavin (1986), because eq. (A9) ibid. as printed does
+  not agree with it.
+- `SingleLayer.GetDispersion()` and all quantities derived from it: wrong terms of the anisotropy
+  tensor `Na` in eq. (17b) of Kalinikos et al. (1990).  This affects anisotropies with an in-plane
+  component perpendicular to the static magnetization `M` (except for the Damon-Eshbach geometry)
+  or with an axis tilted from the film normal, e.g. by 0.46 GHz in 30 nm of NiFe with an in-plane
+  anisotropy field of 20 mT perpendicular to `M` for `k || M`.
+- `SingleLayer.GetDispersion()`: for magnetization along the film normal and in-plane anisotropy,
+  the result depended on the (irrelevant) angle `phi`.
+- `SingleLayer`: partially pinned boundary conditions with `dp = 0` (the default) gave the mode
+  `n = 1` for `n = 0`; they are now the same as the unpinned ones.
 - `DoubleLayerNumeric.GetDispersion()` returned only the imaginary part of the eigenvectors
   (multiplied by `gamma*MU0`), i.e. the in-plane amplitudes were always zero.  It now returns
   the complex eigenvectors with unit norm, ordered as (in-plane, out-of-plane) amplitudes of

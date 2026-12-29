@@ -39,7 +39,7 @@ Currently you can either
 Dependencies
 ------------
 
-The SpinWaveToolkit package is compatible with Python >3.7, and uses the following modules:
+The SpinWaveToolkit package is compatible with Python >=3.10, and uses the following modules:
 
 - :py:mod:`numpy` >1.20 (>2.0 is also ok, bugs be reported in `Issues <https://github.com/CEITECmagnonics/SpinWaveToolkit/issues>`_)
 - :py:mod:`scipy` >1.8

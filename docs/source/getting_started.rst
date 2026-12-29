@@ -28,7 +28,7 @@ Choose a model
 ^^^^^^^^^^^^^^
 First, you need to choose the appropriate model for your experiment. This depends mainly on the configuration. Currently, these dispersion models are available:
 
-- single magnetic layer (zeroth perturbation - omits intermode coupling, mainly for thin films) - :py:class:`.SingleLayer`
+- single magnetic layer (zeroth perturbation - omits intermode coupling, mainly for thin films; the coupling can be included by :py:meth:`.SingleLayer.GetCoupledDispersion`) - :py:class:`.SingleLayer`
 - single magnetic layer with intermode coupling (useful for thicker layers) - :py:class:`.SingleLayerNumeric`
 - two coupled magnetic layers (e.g., synthetic antiferromagnets) - :py:class:`.DoubleLayerNumeric`
 - one magnetic layer dipolarly coupled to a superconducting layer - :py:class:`.SingleLayerSCcoupled`

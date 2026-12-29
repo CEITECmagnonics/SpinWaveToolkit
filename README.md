@@ -45,7 +45,7 @@ for global modules.
 
 
 ## Dependencies
-The SpinWaveToolkit package is compatible with Python >3.7, and uses the following modules:
+The SpinWaveToolkit package is compatible with Python >=3.10, and uses the following modules:
 - [numpy] >1.20 (>2.0 is also ok, bugs be reported in [Issues])
 - [scipy] >1.8
 - [tqdm] >4.66
@@ -75,7 +75,7 @@ kxi = np.linspace(1e-6, 150e6, 150)
 
 PyChar = SWT.SingleLayer(Bext=20e-3, kxi=kxi, theta=np.pi/2,
                          phi=np.pi/2, d=30e-9, weff=2e-6,
-                         boundary_cond=2, material=SWT.NiFe)
+                         boundary_cond=1, material=SWT.NiFe)
 DispPy = PyChar.GetDispersion()*1e-9/(2*np.pi)  # GHz
 vgPy = PyChar.GetGroupVelocity()*1e-3  # km/s
 lifetimePy = PyChar.GetLifetime()*1e9  # ns
