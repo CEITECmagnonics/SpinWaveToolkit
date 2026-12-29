@@ -194,6 +194,22 @@ class TestEquilibrium:
             saf.GetFreeEnergy(*eq[[1, 3]], *eq[[0, 2]]),
         )
 
+    def test_not_converged(self):
+        """Warning if the minimization does not reach an equilibrium."""
+        dln = _saf()
+        with pytest.warns(RuntimeWarning, match="residual torque"):
+            dln.GetEquilibrium(
+                scipy_kwargs={"method": "Nelder-Mead", "options": {"maxfev": 20}}
+            )
+        with pytest.warns(RuntimeWarning, match="residual torque"):
+            dln.GetPhis(
+                scipy_kwargs={"method": "Nelder-Mead", "options": {"maxfev": 5}}
+            )
+        dln = _saf(Jbl=0)  # (perpendicular to the field, success=True)
+        with pytest.warns(RuntimeWarning, match="residual torque") as record:
+            dln.GetEquilibrium(scipy_kwargs={"method": "Newton-CG"})
+        assert record[0].filename == __file__  # (refers to the caller)
+
 
 def test_energy_derivatives():
     """Analytical gradient and Hessian agree with finite differences,

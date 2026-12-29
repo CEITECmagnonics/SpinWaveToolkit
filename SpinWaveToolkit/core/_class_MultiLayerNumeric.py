@@ -17,6 +17,7 @@ from SpinWaveToolkit.helpers import (
 from SpinWaveToolkit.core._sphere import (
     angle_frame,
     angle_hessian,
+    check_torque,
     classify,
     local_frame,
     memoize_last,
@@ -591,6 +592,13 @@ class MultiLayerNumeric:
             ``(2, L)``: polar angles from the film normal in
             ``[0, pi]`` and in-plane angles from Bext in ``[-pi, pi)``.
 
+        Warns
+        -----
+        RuntimeWarning
+            If the result is not an equilibrium, i.e. if the residual
+            torque exceeds 1e-7 of the energy scale (e.g. if the method
+            given by `scipy_kwargs` did not converge).
+
         Notes
         -----
         The minimization works in the same way as in
@@ -629,6 +637,13 @@ class MultiLayerNumeric:
             (rad) equilibrium in-plane angles of the magnetization of
             the layers, measured from the in-plane direction of Bext, in
             the interval ``[-pi, pi)``, shape ``(L,)``.
+
+        Warns
+        -----
+        RuntimeWarning
+            If the result is not an equilibrium, i.e. if the residual
+            torque exceeds 1e-7 of the energy scale (e.g. if the method
+            given by `scipy_kwargs` did not converge).
         """
         return self.__minimize(True, global_minimum, scipy_kwargs)[1]
 
@@ -743,6 +758,8 @@ class MultiLayerNumeric:
             theta, phi, eden, eq_type = self.find_equilibria(in_plane)
             minima = eq_type == 0
             if not minima.any():  # (degenerate energy)
+                reason = "no minimum found, initial angles returned"
+                check_torque(ms, energy.grad_hess, scale, in_plane, reason)
                 return self.__angles(ms)
             # among the lowest minima, the one closest to the initial angles
             lowest = minima & (eden <= eden[minima].min() + 1e-9 * scale)
@@ -785,6 +802,8 @@ class MultiLayerNumeric:
             steps = [T[:, :, 0] @ vec[k * l : k * (l + 1), 0] for l, T in enumerate(Ts)]
             sign = _displacement_sign(ms, steps)
             ms = [move(ml, sign * sl, 1e-3) for ml, sl in zip(ms, steps)]
+        reason = f"SciPy: {res.message}"
+        check_torque(ms, energy.grad_hess, scale, in_plane, reason)
         return self.__angles(ms)
 
     # ------------------------------------------------------------------

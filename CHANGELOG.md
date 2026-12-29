@@ -124,6 +124,11 @@ large-scale incompatible changes.  Entries marked **Breaking** may require chang
   (`GetEquilibrium()`, `GetPhis()`, `find_equilibria()` with random starting points for many
   layers), `GetFreeEnergy()`, `GetDispersion()` returning `(L, N)` frequencies and
   `(2L, L, N)` eigenvectors, and the derived quantities of the other dispersion classes.
+- **`MultiLayerNumeric` and `DoubleLayerNumeric`: `GetEquilibrium()` and `GetPhis()` warn
+  (`RuntimeWarning`) if the equilibrium was not found**, e.g. if the method given by
+  `scipy_kwargs` did not converge (previously, wrong angles were returned silently).  The
+  criterion is the residual torque (above 1e-7 of the energy scale), since the flag `success` of
+  SciPy is often `False` for correct results and can be `True` for wrong ones.
 - Example notebook `multilayer_dispersion_vs_TetraX`: dispersion of a CoFeB/Py/CoFeB trilayer
   with non-collinear, tilted magnetizations in an oblique field (frequencies within 1.3 % of
   TetraX) and of a 40 nm Py film modelled by 20 exchange-coupled sublayers (Damon-Eshbach mode

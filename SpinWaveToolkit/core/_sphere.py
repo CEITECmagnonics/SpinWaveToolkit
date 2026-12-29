@@ -3,10 +3,11 @@ Private helpers for macrospin manipulations:
 geometry of the unit sphere (tangent bases, local frames, derivatives
 with respect to the spherical angles), Newton iterations for the
 stationary points of an energy on one or more unit spheres (optionally
-restricted to the film plane), their classification, and the settings
-of `scipy.optimize.minimize`.
+restricted to the film plane), their classification, the settings of
+`scipy.optimize.minimize`, and the check of its results.
 """
 
+from warnings import warn
 import numpy as np
 
 # methods of `scipy.optimize.minimize` that use the gradient and the Hessian
@@ -33,6 +34,8 @@ _HESS_METHODS = {
 }
 #: default options of the trust-region method (steps at most 0.3 rad)
 TRUST_OPTIONS = {"initial_trust_radius": 0.1, "max_trust_radius": 0.3, "gtol": 1e-10}
+#: maximum residual torque of an equilibrium (relative to the energy scale)
+TORQUE_TOL = 1e-7
 
 
 def minimize_kwargs(scipy_kwargs, jac, hess):
@@ -204,6 +207,35 @@ def classify(H, scale):
     lam = np.linalg.eigvalsh(H.transpose(2, 0, 1))
     tol = 1e-9 * scale
     return np.where(lam[:, 0] > -tol, 0, np.where(lam[:, -1] < tol, 1, 2))
+
+
+def check_torque(ms, grad_hess, scale, in_plane, reason):
+    """Warn if the unit vectors `ms` (each ``(3,)``) are not an
+    equilibrium, i.e. if the norm of the gradient of the energy on the
+    unit spheres (the residual torque, in the film plane only if
+    `in_plane`) exceeds ``TORQUE_TOL*scale``.  `reason` is added to the
+    message (e.g. the message of SciPy).
+
+    The flag ``success`` of `scipy.optimize.minimize` is not a usable
+    criterion: it is often False for correct results (limited by the
+    round-off of the energy) and can be True for wrong ones (e.g.
+    ``"Newton-CG"`` starting at a point with zero curvature).
+
+    To be called from a private method called by a public one (the
+    warning refers to the caller of the public method)."""
+    cols = [m[:, None] for m in ms]
+    g, _ = grad_hess(cols, [tangent_bases(m, in_plane) for m in cols])
+    torque = _norms(g)[0] / scale
+    if not torque <= TORQUE_TOL:  # (True also for NaN)
+        warn(
+            "The equilibrium of the magnetizations was not found (relative "
+            + f"residual torque {torque:.1e}, limit {TORQUE_TOL:.0e}), the returned "
+            + "angles may be wrong. Use the default minimization method "
+            + "(`scipy_kwargs=None`), or increase the maximum number of iterations "
+            + f"or decrease the tolerances in `scipy_kwargs`. ({reason})",
+            RuntimeWarning,
+            stacklevel=4,
+        )
 
 
 def move(m, s, angle):

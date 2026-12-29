@@ -3,6 +3,7 @@
 magnetizations, dispersion of multilayers, a thick layer modelled by
 exchange-coupled sublayers)."""
 
+import warnings
 import numpy as np
 import pytest
 import SpinWaveToolkit as SWT
@@ -192,6 +193,31 @@ class TestEquilibrium:
         assert np.sum(eq_type == 0) >= 1 and np.allclose(theta, np.pi / 2)
         eq = ml.GetPhis()
         assert ml.GetFreeEnergy(eq) >= eden[0] - 1e-12 * abs(eden[0])
+
+    @pytest.mark.parametrize("method", ["Nelder-Mead", "Newton-CG"])
+    def test_not_converged(self, method):
+        """Warning for a wrong result: Nelder-Mead runs out of the
+        function evaluations, Newton-CG does not leave the starting
+        point (with ``success=True``)."""
+        ml = SWT.MultiLayerNumeric(0.05, SWT.NiFe, [5e-9] * 5, s=1e-9, Jbl=0)
+        with pytest.warns(RuntimeWarning, match="residual torque") as record:
+            angles = ml.GetEquilibrium(scipy_kwargs={"method": method})
+        assert np.abs(angles[1]).max() > 0.1  # (not along the field)
+        assert record[0].filename == __file__  # (refers to the caller)
+
+    def test_converged_without_warning(self):
+        """No warning for correct results, although SciPy often reports
+        a failure due to the round-off."""
+        rng = np.random.default_rng(1)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            for _ in range(20):
+                ml = _trilayer(
+                    phiInit=rng.uniform(-3, 3, 3), thetaInit=rng.uniform(0.2, 2.9, 3)
+                )
+                for method in ("trust-exact", "BFGS"):
+                    ml.GetEquilibrium(scipy_kwargs={"method": method})
+                ml.GetPhis()
 
 
 def test_energy_derivatives():
