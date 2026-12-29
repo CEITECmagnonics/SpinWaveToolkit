@@ -2,6 +2,7 @@
 Core (private) file for the `SingleLayer` class.
 """
 
+from warnings import warn
 import numpy as np
 from SpinWaveToolkit.helpers import MU0, roots, sphr2cart, bloch_function
 
@@ -101,7 +102,9 @@ class SingleLayer:
     GetGroupVelocity
     GetLifetime
     GetDecLen
-    GetSecondPerturbation
+    GetCoupledDispersion
+    GetDegenerateModes
+    GetDegenerateModesAnalytic
     GetDensityOfStates
     GetBlochFunction
     GetExchangeLen
@@ -119,6 +122,8 @@ class SingleLayer:
     __GetPropagationVector
     __GetPropagationQVector
     __GetFnn
+    __GetTransverseAxes
+    __GetCoupledMatrix
     __GetAk
     __GetBk
 
@@ -530,10 +535,6 @@ class SingleLayer:
         kxi = np.sqrt(self.kxi**2 + (nT * np.pi / self.weff) ** 2)
         kappa = n * np.pi / self.d
         kappac = nc * np.pi / self.d
-        if kappa == 0:
-            kappa = 1
-        if kappac == 0:
-            kappac = 1
         k = np.sqrt(np.power(kxi, 2) + kappa**2)
         kc = np.sqrt(np.power(kxi, 2) + kappac**2)
         # Totally unpinned boundary conditions
@@ -713,8 +714,11 @@ class SingleLayer:
         )
         return Fnn + Fnna
 
-    def GetDispersion(self, n=0, nT=0):
+    def GetDispersion(self, n=0, nT=0, return_profiles=False):
         """Gives frequencies for defined k (dispersion relation).
+
+        The dipolar coupling to the other thickness modes is neglected,
+        see :meth:`GetCoupledDispersion` for thicker films.
 
         Parameters
         ----------
@@ -722,11 +726,20 @@ class SingleLayer:
             Quantization number.
         nT : int, optional
             Waveguide (transversal) quantization number.
+        return_profiles : bool, optional
+            If True, also the amplitudes of the dynamic magnetization are
+            returned.  Default is False.
 
         Returns
         -------
         w : ndarray
             (rad*Hz) mode frequencies.
+        v : ndarray
+            () complex out-of-plane and in-plane amplitudes ``v[0]`` and
+            ``v[1]`` of the mode with a shape of ``(2, M)``, where ``M``
+            is the length of `kxi`.  They are defined in the same way as
+            in :meth:`GetCoupledDispersion`.  Returned only if
+            `return_profiles` is True.
         """
         if self.boundary_cond == 4:
             kappa = self.GetPartiallyPinnedKappa(n)
@@ -739,7 +752,175 @@ class SingleLayer:
             (self.w0 + self.A * self.wM * np.power(k, 2))
             * (self.w0 + self.A * self.wM * np.power(k, 2) + self.wM * Fnn)
         )
+        if return_profiles:
+            return f, self.GetCoupledDispersion(modes=(n,), nT=nT)[1][:, 0]
         return f
+
+    def __GetTransverseAxes(self):
+        """Unit vectors perpendicular to the static magnetization in the
+        lab frame: `e_oop` in the plane given by M and the film normal
+        (pointing up), and the in-plane ``e_ip = m x e_oop``.
+        """
+        theta, phi = np.broadcast_arrays(self.theta, self.phi)
+        e_oop = np.array(
+            [
+                -np.cos(theta) * np.cos(phi),
+                -np.cos(theta) * np.sin(phi),
+                np.sin(theta),
+            ]
+        )
+        e_ip = np.array([np.sin(phi), -np.cos(phi), np.zeros(phi.shape)])
+        return e_oop, e_ip
+
+    def __GetCoupledMatrix(self, modes, nT):
+        """Build the system matrix of the coupled thickness `modes` from
+        eqs. (22)-(32) in Kalinikos & Slavin (1986).
+
+        Its eigenvalues are the angular frequencies.  Has a shape of
+        ``(M, 2*N, 2*N)`` for ``N`` modes and ``M`` wavenumbers.
+        """
+        kT = nT * np.pi / self.weff
+        kxi = np.sqrt(self.kxi**2 + kT**2)
+        phi = self.phi - np.arctan(kT / self.kxi)  # angle of M from the total k
+        sT, cT = np.sin(self.theta), np.cos(self.theta)
+        sP, cP = np.sin(phi), np.cos(phi)
+        # Angular coefficients (28)-(32)
+        A = cP**2 - sT**2 * (1 + cP**2)
+        B = -2 * cP * np.sin(2 * self.theta)
+        C = cT * sP * cP
+        D = -2 * sT * sP
+        E = sP**2
+        # Anisotropy tensor in the transverse axes
+        e_oop, e_ip = self.__GetTransverseAxes()
+        Noo, Nii, Noi = (
+            np.einsum("i...,ij,j...->...", a, self.Na, b)
+            for a, b in ((e_oop, e_oop), (e_ip, e_ip), (e_oop, e_ip))
+        )
+
+        entries = []  # (row, column, value)
+        for i, n in enumerate(modes):
+            for j, nc in enumerate(modes):
+                P = self.__GetPropagationVector(n=n, nc=nc, nT=nT)
+                Q = 0 if n == nc else self.__GetPropagationQVector(n=n, nc=nc, nT=nT)
+                # Effective field (with opposite sign) of mode nc acting on
+                # mode n.  The signs of C and D correspond to e_ip = m x e_oop.
+                Hoo = self.wM * (A * P - 1j * B * Q)
+                Hii = self.wM * E * P
+                Hoi = self.wM * (-C * P + 1j * D * Q)
+                if n == nc:
+                    if self.boundary_cond == 4:
+                        kappa = self.GetPartiallyPinnedKappa(n)
+                    else:
+                        kappa = n * np.pi / self.d
+                    Om = self.w0 + self.wM * self.A * (kxi**2 + kappa**2)
+                    Hoo = Hoo + Om + self.wM * (sT**2 + Noo)
+                    Hii = Hii + Om + self.wM * Nii
+                    Hoi = Hoi + self.wM * Noi
+                # Landau-Lifshitz equation for exp(1j*(w*t - kxi*x))
+                entries += [
+                    (2 * i, 2 * j, 1j * Hoi),
+                    (2 * i, 2 * j + 1, 1j * Hii),
+                    (2 * i + 1, 2 * j, -1j * Hoo),
+                    (2 * i + 1, 2 * j + 1, -1j * Hoi),
+                ]
+
+        shape = np.broadcast_shapes((1,), *(np.shape(val) for _, _, val in entries))
+        size = 2 * len(modes)
+        matrix = np.zeros(shape + (size, size), dtype=complex)
+        for i, j, val in entries:
+            matrix[..., i, j] = val
+        return matrix
+
+    def GetCoupledDispersion(self, modes=None, nT=0):
+        """Gives frequencies and profiles of spin waves composed of
+        several thickness modes coupled by the dipolar interaction.
+
+        Numerically solves the system of eqs. (22)-(32) in Kalinikos &
+        Slavin (1986) restricted to the given `modes`.  It is valid for
+        any direction of the static magnetization, for the anisotropy
+        given by `Na`, and for ``boundary_cond`` 1, 2 and 4.
+
+        Generally, all the modes up to at least one or two above the
+        highest one of interest should be included.  Thicker films and
+        larger wavenumbers need more modes, so it is recommended to check
+        that the result does not change when a mode is added.
+
+        Parameters
+        ----------
+        modes : int or sequence of int or None, optional
+            Quantization numbers of the coupled thickness modes.  If
+            None, the three lowest modes are used, i.e. ``(0, 1, 2)``, or
+            ``(1, 2, 3)`` for totally pinned boundary conditions.
+            Default is None.
+        nT : int, optional
+            Waveguide (transversal) quantization number.
+
+        Returns
+        -------
+        wV : ndarray
+            (rad*Hz) frequencies sorted from low to high with a shape of
+            ``(N, M)``, where ``N`` is the number of `modes` and ``M``
+            the length of `kxi`.  They are NaN if the static
+            magnetization is not stable.
+        vV : ndarray
+            () complex amplitudes of the thickness modes normalized to
+            unit norm, with a shape of ``(2*N, N, M)``.  ``vV[2*i]`` and
+            ``vV[2*i+1]`` are the out-of-plane and in-plane amplitudes of
+            the thickness mode ``modes[i]``.
+
+        Notes
+        -----
+        The dynamic magnetization of the mode ``m`` is::
+
+            sum_i (vV[2*i, m]*e_oop + vV[2*i+1, m]*e_ip) * psi_i(z)
+                * exp(1j*(wV[m]*t - kxi*x))
+
+        where the unit vectors are perpendicular to the static
+        magnetization M.  `e_oop` points up in the plane given by M and
+        the film normal (it is the film normal for in-plane M), and
+        ``e_ip = m x e_oop`` lies in the film plane (it is parallel to
+        *x* for ``theta = phi = pi/2``).  The thickness coordinate ``z``
+        goes from 0 at the bottom surface to `d` at the top one.  The
+        profiles ``psi_i(z)`` are normalized such that the mean value of
+        ``psi_i**2`` is 1, i.e. for ``n = modes[i]`` they are
+        ``sqrt(2)*cos(n*pi*z/d)`` (1 for ``n = 0``) for unpinned and
+        ``sqrt(2)*sin(n*pi*z/d)`` for totally pinned boundary conditions.
+
+        The phase of each eigenvector is chosen such that its largest
+        out-of-plane amplitude is real and positive.
+
+        See also
+        --------
+        GetDispersion, GetDegenerateModes, SingleLayerNumeric
+
+        """
+        if modes is None:
+            modes = (1, 2, 3) if self.boundary_cond == 2 else (0, 1, 2)
+        modes = tuple(int(n) for n in np.atleast_1d(modes))
+        N = len(modes)
+        if N == 0 or len(set(modes)) < N:
+            raise ValueError("`modes` must contain at least one mode, each only once.")
+        if self.boundary_cond == 3 and N > 1:
+            raise ValueError(
+                "Coupling of the modes is not available in the long wave limit "
+                + "(`boundary_cond=3`), use unpinned boundary conditions instead."
+            )
+        matrix = self.__GetCoupledMatrix(modes, nT)
+        M = matrix.shape[0]
+        wV = np.full((M, N), np.nan)
+        vV = np.full((M, 2 * N, N), np.nan, dtype=complex)
+        ok = np.all(np.isfinite(matrix), axis=(1, 2))  # e.g. kxi = 0 is not
+        if np.any(ok):
+            w, v = np.linalg.eig(matrix[ok])
+            indi = np.argsort(w.real, axis=-1)[:, N:]  # positive frequencies
+            scale = np.max(np.abs(w), axis=-1, keepdims=True)
+            w = np.take_along_axis(w, indi, axis=-1)
+            v = np.take_along_axis(v, indi[:, np.newaxis, :], axis=-1)
+            wV[ok] = np.where(np.abs(w.imag) < 1e-6 * scale, w.real, np.nan)
+            largest = np.argmax(np.abs(v[:, 0::2]), axis=1)[:, np.newaxis, :]
+            phase = np.angle(np.take_along_axis(v[:, 0::2], largest, axis=1))
+            vV[ok] = v * np.exp(-1j * phase)
+        return wV.T, vV.transpose(1, 2, 0)
 
     def GetGroupVelocity(self, n=0, nT=0):
         """Gives (tangential) group velocities for defined k.
@@ -818,11 +999,53 @@ class SingleLayer:
         """
         return self.GetLifetime(n=n, nT=nT) * self.GetGroupVelocity(n=n, nT=nT)
 
-    def GetSecondPerturbation(self, n, nc):
-        """Give degenerate dispersion relation based on the secular
-        equation (54).
-        Output is dispersion relation in the vicinity of the crossing of
-        the two different modes.
+    def GetDegenerateModes(self, n, nc, nT=0):
+        """Gives frequencies of two thickness modes coupled by the dipolar
+        interaction, i.e. the dispersion relation in the vicinity of
+        their crossing.
+
+        Solves the secular equation (48) of Kalinikos & Slavin (1986),
+        i.e. the first-order perturbation theory for degenerate modes.
+        It is valid for any direction of the static magnetization.
+
+        The coupling to all other modes is neglected.  This is sufficient
+        for thin films or close to an isolated crossing, otherwise use
+        :meth:`GetCoupledDispersion` with more modes.
+
+        Parameters
+        ----------
+        n : int
+            Quantization number.
+        nc : int
+            Quantization number of the crossing mode.
+        nT : int, optional
+            Waveguide (transversal) quantization number.
+
+        Returns
+        -------
+        w_lo, w_hi : tuple[ndarray]
+            (rad*Hz) frequencies of the lower and the upper branch.
+
+        See also
+        --------
+        GetCoupledDispersion, GetDegenerateModesAnalytic
+
+        """
+        w, _ = self.GetCoupledDispersion(modes=(n, nc), nT=nT)
+        return w[0], w[1]
+
+    def GetDegenerateModesAnalytic(self, n, nc):
+        """Gives frequencies of two thickness modes coupled by the dipolar
+        interaction from explicit analytical formulas.
+
+        The formulas are solutions of the secular equation (48) of
+        Kalinikos & Slavin (1986), see also eq. (54) ibid. for the
+        forward volume geometry.  They are available only for the
+        Damon-Eshbach (``theta = pi/2``, ``phi = +-pi/2``) and forward
+        volume (``theta = 0``) geometries without anisotropy in the
+        directions perpendicular to the static magnetization.
+        :meth:`GetDegenerateModes` gives the same results without these
+        restrictions.
 
         Parameters
         ----------
@@ -833,10 +1056,36 @@ class SingleLayer:
 
         Returns
         -------
-        wdn, wdnc : tuple[ndarray]
-            (rad*Hz) frequencies of corresponding `kxi` for the two
-            crossing modes.
+        w_lo, w_hi : tuple[ndarray]
+            (rad*Hz) frequencies of the lower and the upper branch.
+
+        See also
+        --------
+        GetDegenerateModes, GetCoupledDispersion
+
         """
+        if n == nc:
+            raise ValueError("`n` and `nc` must be different modes.")
+        is_FV = np.all(np.abs(np.sin(self.theta)) < 1e-6)
+        is_DE = np.all(np.abs(np.cos(self.theta)) < 1e-6) and np.all(
+            np.abs(np.cos(self.phi)) < 1e-6
+        )
+        if not (is_FV or is_DE):
+            raise ValueError(
+                "The analytical formulas are available only for the Damon-Eshbach "
+                + "(theta = pi/2, phi = +-pi/2) and forward volume (theta = 0) "
+                + "geometries. Use `GetDegenerateModes` instead."
+            )
+        axes = self.__GetTransverseAxes()
+        if any(
+            np.any(np.abs(np.einsum("i...,ij,j...->...", a, self.Na, b)) > 1e-12)
+            for a in axes
+            for b in axes
+        ):
+            raise ValueError(
+                "The analytical formulas do not include anisotropy perpendicular to "
+                + "the static magnetization. Use `GetDegenerateModes` instead."
+            )
         if self.boundary_cond == 4:
             kappa = self.GetPartiallyPinnedKappa(n)
             kappac = self.GetPartiallyPinnedKappa(nc)
@@ -846,103 +1095,66 @@ class SingleLayer:
         Om = self.w0 + self.wM * self.A * (kappa**2 + self.kxi**2)
         Omc = self.w0 + self.wM * self.A * (kappac**2 + self.kxi**2)
         Pnnc = self.__GetPropagationVector(n=n, nc=nc)
-        Pnn = self.__GetPropagationVector(n=n, nc=n)
-        Pncnc = self.__GetPropagationVector(n=nc, nc=nc)
-        Qnnc = self.__GetPropagationQVector(n=n, nc=nc)
-        wnn = self.GetDispersion(n=n)
-        wncnc = self.GetDispersion(n=nc)
-        if self.theta == 0:
-            wdn = np.sqrt(
-                wnn**2
-                + wncnc**2
-                - np.sqrt(
-                    wnn**4
-                    - 2 * wnn**2.0 * wncnc**2
-                    + wncnc**4
-                    + 4 * Om * Omc * Pnnc**2 * self.wM**2
-                )
-            ) / np.sqrt(2)
-            wdnc = np.sqrt(
-                wnn**2
-                + wncnc**2
-                + np.sqrt(
-                    wnn**4
-                    - 2 * wnn**2.0 * wncnc**2
-                    + wncnc**4
-                    + 4 * Om * Omc * Pnnc**2 * self.wM**2
-                )
-            ) / np.sqrt(2)
-        elif self.theta == np.pi / 2:
-            wdn = (1 / np.sqrt(2)) * (
-                np.sqrt(
-                    wnn**2
-                    + wncnc**2
-                    - 2 * Pnnc**2 * self.wM**2
-                    - 8 * Qnnc**2 * self.wM**2
-                    - np.sqrt(
-                        wnn**4
-                        + wncnc**4
-                        - 4 * (Pnnc**2 + 4 * Qnnc**2) * wncnc**2 * self.wM**2
-                        - 2
-                        * wnn**2
-                        * (wncnc**2 + 2 * (Pnnc**2 + 4 * Qnnc**2) * self.wM**2)
-                        + 4
-                        * self.wM**2
-                        * (
-                            Om * (Pnnc**2 + 4 * Qnnc**2) * (2 * Omc + self.wM)
-                            + self.wM
-                            * (
-                                Omc * (Pnnc**2 + 4 * Qnnc**2)
-                                + 4
-                                * (Pncnc + Pnn - 2 * Pncnc * Pnn)
-                                * Qnnc**2
-                                * self.wM
-                                + Pnnc**2
-                                * (1 - Pnn + Pncnc * (-1 + 2 * Pnn) + 16 * Qnnc**2)
-                                * self.wM
-                            )
-                        )
-                    )
-                )
-            )
-            wdnc = (1 / np.sqrt(2)) * (
-                np.sqrt(
-                    wnn**2
-                    + wncnc**2
-                    - 2 * Pnnc**2 * self.wM**2
-                    - 8 * Qnnc**2 * self.wM**2
-                    + np.sqrt(
-                        wnn**4
-                        + wncnc**4
-                        - 4 * (Pnnc**2 + 4 * Qnnc**2) * wncnc**2 * self.wM**2
-                        - 2
-                        * wnn**2
-                        * (wncnc**2 + 2 * (Pnnc**2 + 4 * Qnnc**2) * self.wM**2)
-                        + 4
-                        * self.wM**2
-                        * (
-                            Om * (Pnnc**2 + 4 * Qnnc**2) * (2 * Omc + self.wM)
-                            + self.wM
-                            * (
-                                Omc * (Pnnc**2 + 4 * Qnnc**2)
-                                + 4
-                                * (Pncnc + Pnn - 2 * Pncnc * Pnn)
-                                * Qnnc**2
-                                * self.wM
-                                + Pnnc**2
-                                * (1 - Pnn + Pncnc * (-1 + 2 * Pnn) + 16 * Qnnc**2)
-                                * self.wM
-                            )
-                        )
-                    )
-                )
-            )
+        w2 = self.GetDispersion(n=n) ** 2
+        w2c = self.GetDispersion(n=nc) ** 2
+        if is_FV:
+            mean = w2 + w2c
+            split = np.sqrt((w2 - w2c) ** 2 + 4 * Om * Omc * Pnnc**2 * self.wM**2)
         else:
-            raise ValueError(
-                "Sorry, for degenerate perturbation you have"
-                + " to choose theta = pi/2 or 0."
+            Pnn = self.__GetPropagationVector(n=n, nc=n)
+            Pncnc = self.__GetPropagationVector(n=nc, nc=nc)
+            Qnnc = self.__GetPropagationQVector(n=n, nc=nc)
+            PQ = Pnnc**2 + 4 * Qnnc**2
+            mean = w2 + w2c - 2 * PQ * self.wM**2
+            split = np.sqrt(
+                (w2 - w2c) ** 2
+                - 4 * PQ * (w2 + w2c) * self.wM**2
+                + 4
+                * self.wM**2
+                * (
+                    Om * PQ * (2 * Omc + self.wM)
+                    + self.wM
+                    * (
+                        Omc * PQ
+                        + 4 * (Pncnc + Pnn - 2 * Pncnc * Pnn) * Qnnc**2 * self.wM
+                        + Pnnc**2
+                        * (1 - Pnn + Pncnc * (-1 + 2 * Pnn) + 16 * Qnnc**2)
+                        * self.wM
+                    )
+                )
             )
-        return wdn, wdnc
+        return np.sqrt((mean - split) / 2), np.sqrt((mean + split) / 2)
+
+    def GetSecondPerturbation(self, n, nc):
+        """Gives frequencies of two coupled thickness modes,
+        ``GetDegenerateModes(n, nc)``.
+
+        .. deprecated:: 1.4
+
+            This method is deprecated and will be removed in
+            :mod:`SpinWaveToolkit` v1.6.  Use :meth:`GetDegenerateModes`
+            instead (or :meth:`GetDegenerateModesAnalytic` for the
+            original analytical formulas).
+
+        Parameters
+        ----------
+        n : int
+            Quantization number.
+        nc : int
+            Quantization number of the crossing mode.
+
+        Returns
+        -------
+        w_lo, w_hi : tuple[ndarray]
+            (rad*Hz) frequencies of the lower and the upper branch.
+        """
+        warn(
+            "`GetSecondPerturbation` is deprecated and will be removed in "
+            + "SpinWaveToolkit v1.6. Use `GetDegenerateModes` instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.GetDegenerateModes(n, nc)
 
     def GetDensityOfStates(self, n=0, nT=0):
         """Give density of states for given mode.

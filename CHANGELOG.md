@@ -122,6 +122,18 @@ large-scale incompatible changes.  Entries marked **Breaking** may require chang
 - `Material.copy()`: independent copy of a material, optionally with changed parameters
   (e.g. ``SWT.NiFe.copy(Ms=900e3)``), so that parameter sweeps do not modify the predefined
   materials ([#67]).  Used in the example `FMR_with_PMA`.
+- `SingleLayer.GetCoupledDispersion()`: frequencies and mode profiles of any number of thickness
+  modes coupled by the dipolar interaction (eqs. (22)-(32) in Kalinikos & Slavin (1986)), for any
+  direction of the static magnetization, any anisotropy tensor `Na`, and unpinned, totally pinned
+  and partially pinned boundary conditions.
+- `SingleLayer.GetDegenerateModes()`: frequencies of two coupled modes for any direction of the
+  static magnetization.  It replaces `GetSecondPerturbation()`, whose results were wrong for
+  in-plane magnetization other than in the Damon-Eshbach geometry (e.g. `phi = 0`).
+- `SingleLayer.GetDegenerateModesAnalytic()`: the original analytical formulas of
+  `GetSecondPerturbation()`; it raises an error if they are not valid (geometries other than
+  Damon-Eshbach and forward volume, or anisotropy perpendicular to the magnetization).
+- `SingleLayer.GetDispersion()`: parameter `return_profiles` to return also the out-of-plane and
+  in-plane amplitudes of the dynamic magnetization.
 
 ### Changed
 
@@ -212,6 +224,8 @@ large-scale incompatible changes.  Entries marked **Breaking** may require chang
   angles); they will be removed in version 1.6.
 - `DoubleLayerNumeric.GetBlochFunction()`: parameter `lifeTime`, renamed to `lifetime` (as in
   the other classes); the old name will be removed in version 1.6.
+- `SingleLayer.GetSecondPerturbation()`, renamed to `GetDegenerateModes()`; the old name will be
+  removed in version 1.6.
 
 ### Fixed
 

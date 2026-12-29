@@ -167,13 +167,166 @@ def test_pinned_dispersion_limit(phi):
         )
 
 
-def test_second_perturbation_vs_numeric():
-    """Two coupled modes (DE geometry) are the same problem as
-    `SingleLayerNumeric` with ``N=2``."""
-    args = (0.05, SWT.NiFe, 100e-9, np.linspace(1e5, 20e6, 50))
-    w = SWT.SingleLayer(*args).GetSecondPerturbation(0, 1)
-    w_ref = SWT.SingleLayerNumeric(*args, N=2).GetDispersion()[0]
-    assert np.allclose(w, w_ref, rtol=1e-10)
+K_COUPLED = np.linspace(1e5, 20e6, 50)
+
+
+def test_coupled_vs_numeric():
+    """`SingleLayerNumeric` solves the same problem for in-plane M."""
+    for phi in (0, 0.7, np.pi / 2):
+        args = (0.05, SWT.NiFe, 100e-9, K_COUPLED, np.pi / 2, phi)
+        w = SWT.SingleLayer(*args).GetCoupledDispersion(modes=range(5))[0]
+        w_ref = SWT.SingleLayerNumeric(*args, N=5).GetDispersion()[0]
+        assert np.allclose(w, w_ref, rtol=1e-9)
+
+
+@pytest.mark.parametrize("boundary_cond, dp", [(1, 0), (2, 0), (4, 1e7)])
+@pytest.mark.parametrize("theta, Bext", [(np.pi / 2, 0.05), (1.0, 1.2), (0, 1.6)])
+def test_single_mode_vs_dispersion(boundary_cond, dp, theta, Bext):
+    """One mode without coupling gives the zeroth-order dispersion."""
+    Na = np.diag([0, 0, -0.1])
+    sl = SWT.SingleLayer(
+        *(Bext, SWT.NiFe, 60e-9, K_COUPLED, theta, 0.7),
+        boundary_cond=boundary_cond,
+        dp=dp,
+        Na=Na,
+    )
+    w, v = sl.GetDispersion(n=1, return_profiles=True)
+    assert np.array_equal(w, sl.GetDispersion(n=1))
+    assert np.allclose(sl.GetCoupledDispersion(modes=1)[0][0], w, rtol=1e-9)
+    assert v.shape == (2, len(K_COUPLED))
+    assert np.allclose(np.sum(np.abs(v) ** 2, axis=0), 1)
+
+
+@pytest.mark.parametrize("boundary_cond, dp", [(1, 0), (2, 0), (4, 1e7)])
+@pytest.mark.parametrize(
+    "theta, phi, Bext",
+    [(np.pi / 2, np.pi / 2, 0.05), (np.pi / 2, -np.pi / 2, 0.05), (0, 0.3, 1.6)],
+)
+def test_degenerate_analytic(boundary_cond, dp, theta, phi, Bext):
+    """Analytical formulas agree with the numerical solution."""
+    sl = SWT.SingleLayer(
+        *(Bext, SWT.NiFe, 60e-9, K_COUPLED, theta, phi),
+        boundary_cond=boundary_cond,
+        dp=dp,
+    )
+    for n, nc in ((1, 2), (3, 1)):
+        w = sl.GetDegenerateModes(n, nc)
+        assert np.all(w[0] < w[1])
+        assert np.allclose(w, sl.GetDegenerateModesAnalytic(n, nc), rtol=1e-8)
+
+
+def test_degenerate_errors():
+    args = (0.05, SWT.NiFe, 30e-9, K_COUPLED)
+    with pytest.raises(ValueError, match="Damon-Eshbach"):
+        SWT.SingleLayer(*args, phi=0).GetDegenerateModesAnalytic(0, 1)
+    Na = np.diag([0, 0, -0.1])
+    with pytest.raises(ValueError, match="anisotropy"):
+        SWT.SingleLayer(*args, Na=Na).GetDegenerateModesAnalytic(0, 1)
+    with pytest.raises(ValueError, match="only once"):
+        SWT.SingleLayer(*args).GetDegenerateModes(1, 1)
+    with pytest.raises(ValueError, match="long wave limit"):
+        SWT.SingleLayer(*args, boundary_cond=3).GetCoupledDispersion()
+    with pytest.raises(ValueError, match="numbered from n = 1"):
+        SWT.SingleLayer(*args, boundary_cond=2).GetCoupledDispersion((0, 1))
+
+
+def test_backward_volume_parity():
+    """Modes of opposite parity do not couple for k || M."""
+    sl = SWT.SingleLayer(0.05, SWT.NiFe, 100e-9, K_COUPLED, phi=0)
+    w_ref = np.sort([sl.GetDispersion(n=n) for n in (0, 1)], axis=0)
+    assert np.allclose(sl.GetDegenerateModes(0, 1), w_ref, rtol=1e-9)
+
+
+def test_second_perturbation_deprecated():
+    sl = SWT.SingleLayer(0.05, SWT.NiFe, 100e-9, K_COUPLED)
+    with pytest.warns(DeprecationWarning, match="GetDegenerateModes"):
+        w = sl.GetSecondPerturbation(0, 1)
+    assert np.array_equal(w, sl.GetDegenerateModes(0, 1))
+
+
+def _finite_differences(sl, Nz=100):
+    """Independent solution of the linearized Landau-Lifshitz equation in Nz
+    sublayers for unpinned surfaces and a single wavenumber, with the axes and
+    phases as in `GetCoupledDispersion`."""
+    k, h, eye = sl.kxi[0], sl.d / Nz, np.eye(Nz)
+    m = SWT.sphr2cart(sl.theta, sl.phi)
+    e_oop = np.array([0, 0, 1]) - m[2] * m
+    e_oop /= np.linalg.norm(e_oop)
+    axes = (e_oop, np.cross(m, e_oop))
+    z = (np.arange(Nz) + 0.5) * h
+    dz = z[:, None] - z
+    lap = np.diag(np.full(Nz, -2.0)) + np.eye(Nz, k=1) + np.eye(Nz, k=-1)
+    lap[0, 0] = lap[-1, -1] = -1
+    # demagnetizing tensor averaged over the sublayers
+    xx = np.exp(-k * np.abs(dz)) * 2 * np.sinh(k * h / 2) ** 2 / (k * h)
+    xz = -1j * np.sign(dz) * xx
+    np.fill_diagonal(xx, 1 - (1 - np.exp(-k * h)) / (k * h))
+    N = np.zeros((3, 3, Nz, Nz), dtype=complex)
+    N[0, 0], N[2, 2], N[0, 2], N[2, 0] = xx, eye - xx, xz, xz
+    N += sl.Na[:, :, None, None] * eye
+    H = sl.wM * np.einsum("ai,bj,ijkl->abkl", axes, axes, N)
+    for a in range(2):
+        H[a, a] += sl.w0 * eye - sl.wM * sl.A * (lap / h**2 - k**2 * eye)
+    matrix = 1j * np.block([[H[1, 0], H[1, 1]], [-H[0, 0], -H[0, 1]]])
+    w, v = np.linalg.eig(matrix)
+    return w.real, v, z
+
+
+@pytest.mark.parametrize(
+    "theta, phi, Bext",
+    [
+        (np.pi / 2, np.pi / 2, 0.2),
+        (np.pi / 2, -np.pi / 2, 0.2),
+        (np.pi / 2, 0, 0.2),
+        (1.0, 0.7, 1.2),
+    ],
+)
+def test_coupled_vs_finite_differences(theta, phi, Bext):
+    """Frequencies and mode profiles for general anisotropy."""
+    axis = np.array([0.5, 0.3, 1])
+    Na = -0.1 * np.outer(axis, axis)
+    sl = SWT.SingleLayer(Bext, SWT.NiFe, 60e-9, np.array([12e6]), theta, phi, Na=Na)
+    w, v = sl.GetCoupledDispersion(modes=range(10))
+    w_ref, v_ref, z = _finite_differences(sl)
+    psi = np.cos(np.outer(np.arange(10), z) * np.pi / sl.d) * np.sqrt(2)
+    psi[0] = 1
+    order = np.argsort(w_ref)[len(z) :]
+    for i in range(3):
+        assert np.isclose(w[i, 0], w_ref[order[i]], rtol=1e-3)
+        profile = np.concatenate([v[0::2, i, 0] @ psi, v[1::2, i, 0] @ psi])
+        profile /= np.linalg.norm(profile)
+        # the overlap does not depend on the arbitrary phase
+        assert np.abs(np.vdot(v_ref[:, order[i]], profile)) > 0.9999
+
+
+def test_coupled_elementwise():
+    """Array parameters give the same result as a loop over scalars."""
+    rng = np.random.default_rng(1)
+    M = 5
+    params = dict(
+        Bext=rng.uniform(1, 1.5, M),
+        d=rng.uniform(20e-9, 60e-9, M),
+        kxi=rng.uniform(1e6, 20e6, M),
+        theta=rng.uniform(0.2, 1.4, M),
+        phi=rng.uniform(0, 2 * np.pi, M),
+    )
+    w, v = SWT.SingleLayer(material=SWT.NiFe, **params).GetCoupledDispersion()
+    assert w.shape == (3, M) and v.shape == (6, 3, M)
+    for i in range(M):
+        sl = SWT.SingleLayer(material=SWT.NiFe, **_per_point(params, i))
+        wi, vi = sl.GetCoupledDispersion()
+        assert np.allclose(w[:, i], wi[:, 0], rtol=1e-10)
+        assert np.allclose(v[:, :, i], vi[:, :, 0], atol=1e-8)
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_coupled_undefined_points():
+    """NaN for k = 0 and for unstable static magnetization."""
+    sl = SWT.SingleLayer(0.05, SWT.NiFe, 60e-9, np.array([0, 1e6]))
+    w, _ = sl.GetCoupledDispersion()
+    assert np.all(np.isnan(w[:, 0])) and np.all(w[:, 1] > 0)
+    w, _ = SWT.SingleLayer(-0.05, SWT.NiFe, 60e-9, 1e5).GetCoupledDispersion()
+    assert np.isnan(w[0, 0])
 
 
 def test_single_layer_parametric_pumping():
