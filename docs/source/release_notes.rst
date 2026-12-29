@@ -28,6 +28,7 @@ What's new
 
 Changes requiring updates of your code
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+- Python 3.10 or newer is required (previously 3.7). Python 3.14 is now supported.
 - :func:`.bls.get_signal_GF_focal` (experimental) takes the susceptibility `Chi` on its k-grid `KxKyChi` instead of the Bloch functions (the former behavior is obtained with ``Chi = bls.susceptibilities.mo_linear(Bloch)``), and the parameter `Nq` was removed. The incident field `E` has the shape ``(3, Nx, Ny)``, and the `output_analyzer` values ``"circular_r"`` and ``"circular_l"`` were renamed to ``"rcp"`` and ``"lcp"``. With a k-grid reaching ``2*k0*NA``, magnons with larger wavevectors are now included (about 8 % of the thermal signal for NA = 0.75).
 - The focal field methods of :class:`.bls.ObjectiveLens` return the fields indexed as ``[ix, iy]`` (previously ``[iy, ix]``), consistently with the rest of the :mod:`.bls` module.
 - :meth:`.bls.ObjectiveLens.getPupilField`: the parameters `polarization_type` and `polarization_angle_deg` were renamed to `pol_type` and `pol_angle` (the old names are deprecated and will be removed in version 1.6).

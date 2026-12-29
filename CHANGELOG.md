@@ -137,6 +137,8 @@ large-scale incompatible changes.  Entries marked **Breaking** may require chang
 
 ### Changed
 
+- **Breaking:** Python 3.10 or newer is required (previously 3.7).  Python 3.14 is now tested
+  and supported.
 - **Breaking:** `ObjectiveLens.getFocalField()`, `getFocalFieldRad()` and `getFocalFieldAzm()`
   return the field components indexed as `[ix, iy]` (previously `[iy, ix]`), consistently with
   `getPupilField()`, `rotate_field()` and the BLS functions.  Transpose the arrays in code that
