@@ -129,6 +129,15 @@ def test_single_layer_pq_definition(boundary_cond, n, nc):
         assert np.allclose(q, q_ref, rtol=1e-10, atol=1e-13)
 
 
+def test_pinned_mode_zero():
+    """Totally pinned modes are numbered from 1."""
+    sl = SWT.SingleLayer(0.05, SWT.NiFe, 30e-9, np.array([1e6, 5e6]), boundary_cond=2)
+    for func in (sl.GetDispersion, sl.GetLifetime, sl.GetEllipticity):
+        with pytest.raises(ValueError, match="numbered from n = 1"):
+            func()
+    assert np.all(sl.GetDispersion(n=1) > 0)
+
+
 @pytest.mark.parametrize("phi", [0, np.pi / 2])
 def test_pinned_dispersion_limit(phi):
     """Totally pinned modes are the limit of strong partial pinning (with the

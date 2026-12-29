@@ -198,6 +198,10 @@ large-scale incompatible changes.  Entries marked **Breaking** may require chang
   of the two layers are swapped to keep the same physical system and results).
 - Example `macrospin_equilibrium_histloop`: no explicit `scipy_kwargs` in the hysteresis loops,
   demonstration of `find_equilibria()`.
+- **Breaking** `SingleLayer`: mode `n = 0` raises a `ValueError` for totally pinned boundary
+  conditions (`boundary_cond=2`), because pinned modes are numbered from `n = 1`.  Note that
+  `n = 0` is the default of most methods; the results were meaningless.  The basic example in
+  the README and docstrings used this combination and is now for unpinned boundary conditions.
 
 ### Deprecated
 

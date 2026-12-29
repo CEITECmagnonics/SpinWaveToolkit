@@ -50,7 +50,9 @@ class SingleLayer:
     boundary_cond : {1, 2, 3, 4}, optional
         boundary conditions (BCs), 1 is totally unpinned and 2 is
         totally pinned BC, 3 is a long wave limit, 4 is partially
-        pinned BC.  Default is 1.
+        pinned BC.  Default is 1.  Note that totally pinned modes are
+        numbered from ``n = 1`` (``n = 0`` raises an error), unlike for
+        the other BCs, where the lowest mode is ``n = 0``.
     dp : float, optional
         (rad/m) pinning parameter for 4 BC, ranges from 0 to inf,
         0 means totally unpinned. Can be calculated as ``dp=Ks/Aex``,
@@ -113,6 +115,7 @@ class SingleLayer:
 
     Private methods
     ---------------
+    __CheckModeNumber
     __GetPropagationVector
     __GetPropagationQVector
     __GetFnn
@@ -131,7 +134,7 @@ class SingleLayer:
 
         PyChar = SingleLayer(Bext=20e-3, kxi=kxi, theta=np.pi/2,
                              phi=np.pi/2, d=30e-9, weff=2e-6,
-                             boundary_cond=2, material=SWT.NiFe)
+                             boundary_cond=1, material=SWT.NiFe)
         DispPy = PyChar.GetDispersion()*1e-9/(2*np.pi)  # GHz
         vgPy = PyChar.GetGroupVelocity()*1e-3  # km/s
         lifetimePy = PyChar.GetLifetime()*1e9  # ns
@@ -347,6 +350,16 @@ class SingleLayer:
         B_eff += -MU0 * self.Ms * np.einsum("i...,ij,j...->...", mhat, self.Na, mhat)
         self.w0 = self.gamma * B_eff  # shape matches broadcasted input
 
+    def __CheckModeNumber(self, n):
+        """Raise an error if the thickness mode `n` does not exist for
+        the current boundary conditions.
+        """
+        if self.boundary_cond == 2 and n < 1:
+            raise ValueError(
+                "Totally pinned modes (`boundary_cond=2`) are numbered from n = 1, "
+                + f"mode n = {n} does not exist."
+            )
+
     def __GetPropagationVector(self, n=0, nc=-1, nT=0):
         """Gives dimensionless propagation vector.
         The boundary condition is chosen based on the object property.
@@ -362,6 +375,8 @@ class SingleLayer:
         """
         if nc == -1:
             nc = n
+        self.__CheckModeNumber(n)
+        self.__CheckModeNumber(nc)
         kxi = np.sqrt(self.kxi**2 + (nT * np.pi / self.weff) ** 2)
         kappa = n * np.pi / self.d
         kappac = nc * np.pi / self.d
@@ -510,6 +525,8 @@ class SingleLayer:
         """
         if nc == -1:
             nc = n
+        self.__CheckModeNumber(n)
+        self.__CheckModeNumber(nc)
         kxi = np.sqrt(self.kxi**2 + (nT * np.pi / self.weff) ** 2)
         kappa = n * np.pi / self.d
         kappac = nc * np.pi / self.d
