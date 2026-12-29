@@ -16,6 +16,7 @@ from SpinWaveToolkit.helpers import (
 from SpinWaveToolkit.core._sphere import (
     angle_frame,
     angle_hessian,
+    check_torque,
     classify,
     local_frame,
     memoize_last,
@@ -109,10 +110,12 @@ class DoubleLayerNumeric:
         layer.  If None, same as `Ku` (initially).
     JblDyn : float or None
         (J/m^2) dynamic bilinear RKKY coupling parameter.
-        If None, same as `Jbl`.
+        If None, same as `Jbl`, also when `Jbl` is changed later (e.g.
+        in a parameter sweep).  Setting the attribute to a value ends
+        this link, setting it to None restores it.
     JbqDyn : float or None
         (J/m^2) dynamic biquadratic RKKY coupling parameter.
-        If None, same as `Jbq`.
+        If None, same as `Jbq` (linked in the same way as `JblDyn`).
     phiAnis1, phiAnis2 : float, optional
         (rad) uniaxial anisotropy axis in-plane angle (from Bext) of
         the first and second layer.  Default is 0 (along Bext).
@@ -201,7 +204,7 @@ class DoubleLayerNumeric:
 
     See also
     --------
-    SingleLayer, SingleLayerNumeric, Material
+    SingleLayer, SingleLayerNumeric, MultiLayerNumeric, Material
 
     Notes
     -----
@@ -282,11 +285,7 @@ class DoubleLayerNumeric:
         self.s = s
         self.Jbl = Jbl
         self.Jbq = Jbq
-        if JblDyn is None:
-            JblDyn = Jbl
-        if JbqDyn is None:
-            JbqDyn = Jbq
-        self.JblDyn = JblDyn
+        self.JblDyn = JblDyn  # (None: linked to Jbl, Jbq)
         self.JbqDyn = JbqDyn
 
     @property
@@ -399,6 +398,24 @@ class DoubleLayerNumeric:
     def Ks2(self, val):
         self._Ks2 = val
         self.Hs2 = 2 * val / self.Ms2 / MU0
+
+    @property
+    def JblDyn(self):
+        """Dynamic bilinear coupling (J/m^2), same as `Jbl` if set to None."""
+        return self.Jbl if self._JblDyn is None else self._JblDyn
+
+    @JblDyn.setter
+    def JblDyn(self, val):
+        self._JblDyn = val
+
+    @property
+    def JbqDyn(self):
+        """Dynamic biquadratic coupling (J/m^2), same as `Jbq` if set to None."""
+        return self.Jbq if self._JbqDyn is None else self._JbqDyn
+
+    @JbqDyn.setter
+    def JbqDyn(self, val):
+        self._JbqDyn = val
 
     # ------------------------------------------------------------------
     # dispersion
@@ -617,6 +634,13 @@ class DoubleLayerNumeric:
             film normal in ``[0, pi]`` and in-plane angles from Bext in
             ``[-pi, pi)``.
 
+        Warns
+        -----
+        RuntimeWarning
+            If the result is not an equilibrium, i.e. if the residual
+            torque exceeds 1e-7 of the energy scale (e.g. if the method
+            given by `scipy_kwargs` did not converge).
+
         Notes
         -----
         The energy is minimized with its analytical gradient and Hessian
@@ -671,6 +695,13 @@ class DoubleLayerNumeric:
             (rad) equilibrium angles ``(phi1, phi2)`` of the
             magnetization of the two layers, measured from the in-plane
             direction of Bext, in the interval ``[-pi, pi)``.
+
+        Warns
+        -----
+        RuntimeWarning
+            If the result is not an equilibrium, i.e. if the residual
+            torque exceeds 1e-7 of the energy scale (e.g. if the method
+            given by `scipy_kwargs` did not converge).
         """
         return self.__minimize(True, global_minimum, scipy_kwargs)[[1, 3]]
 
@@ -758,6 +789,8 @@ class DoubleLayerNumeric:
             th1, ph1, th2, ph2, eden, eq_type = self.find_equilibria(in_plane)
             minima = eq_type == 0
             if not minima.any():  # (degenerate energy)
+                reason = "no minimum found, initial angles returned"
+                check_torque([m1, m2], energy.grad_hess, scale, in_plane, reason)
                 return self.__angles(m1, m2)
             # among the lowest minima, the one closest to the initial angles
             lowest = minima & (eden <= eden[minima].min() + 1e-9 * scale)
@@ -801,6 +834,8 @@ class DoubleLayerNumeric:
             s1, s2 = Ts[0][:, :, 0] @ vec[:k, 0], Ts[1][:, :, 0] @ vec[k:, 0]
             sign = _displacement_sign(m1, s1, m2, s2)
             m1, m2 = move(m1, sign * s1, 1e-3), move(m2, sign * s2, 1e-3)
+        reason = f"SciPy: {res.message}"
+        check_torque([m1, m2], energy.grad_hess, scale, in_plane, reason)
         return self.__angles(m1, m2)
 
     # ------------------------------------------------------------------

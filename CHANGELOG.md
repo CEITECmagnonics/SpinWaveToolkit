@@ -115,6 +115,30 @@ large-scale incompatible changes.  Entries marked **Breaking** may require chang
 - Example notebook `SAF_dispersion_2D`: 2D dispersion relation of the synthetic antiferromagnet
   of Adam et al., npj Spintronics 3, 33 (2025) (nonreciprocal along the field, reciprocal
   perpendicular to it), reproducing their Fig. 3 ([#15], [#53]).
+- `MultiLayerNumeric`: dispersion of multilayers with an arbitrary number of magnetic layers
+  (generalization of `DoubleLayerNumeric`, identical results for two layers).  Per-layer
+  parameters (`material`, `d`, `Ku`, `phiAnis`, `Ks`, `phiInit`, `thetaInit`) are sequences of
+  length L, per-interface parameters (`s`, `Jbl`, `Jbq`, `JblDyn`, `JbqDyn`) sequences of length
+  L - 1 (scalars are repeated); `JblDyn` and `JbqDyn` follow later changes of `Jbl` and `Jbq`
+  unless they are set explicitly.  Dipolar coupling of all pairs of layers, bilinear and
+  biquadratic interlayer exchange of neighboring layers, equilibria for arbitrary directions
+  (`GetEquilibrium()`, `GetPhis()`, `find_equilibria()` with random starting points for many
+  layers), `GetFreeEnergy()`, `GetDispersion()` returning `(L, N)` frequencies and
+  `(2L, L, N)` eigenvectors, and the derived quantities of the other dispersion classes.
+- **`MultiLayerNumeric` and `DoubleLayerNumeric`: `GetEquilibrium()` and `GetPhis()` warn
+  (`RuntimeWarning`) if the equilibrium was not found**, e.g. if the method given by
+  `scipy_kwargs` did not converge (previously, wrong angles were returned silently).  The
+  criterion is the residual torque (above 1e-7 of the energy scale), since the flag `success` of
+  SciPy is often `False` for correct results and can be `True` for wrong ones.
+- Example notebook `multilayer_dispersion_vs_TetraX`: dispersion of a CoFeB/Py/CoFeB trilayer
+  with non-collinear, tilted magnetizations in an oblique field (frequencies within 3 % of
+  TetraX) and of a 40 nm Py film modelled by 20 exchange-coupled sublayers (Damon-Eshbach mode
+  and standing spin waves within 0.3 % of TetraX).  The notebook includes a workaround for
+  TetraX 2.0.0, whose setter of the interlayer-exchange constants drops a list of constants, and
+  a relaxation to zero torque, since the relaxations of TetraX can stop before the equilibrium.
+- Unit tests of `MultiLayerNumeric` (equivalence with `DoubleLayerNumeric` and `SingleLayer`,
+  equilibria of a trilayer and of longer chains, analytical derivatives, uncoupled layers,
+  reversal of the stack, thick layer from sublayers vs. `SingleLayerNumeric`).
 - Unit tests of `DoubleLayerNumeric` (scissors state, all equilibria, analytical derivatives,
   2D map of Adam et al., elementwise vs. per-point, wavevector sign, swapping of the layers,
   oblique field and perpendicular anisotropy, tilted single layer vs. `SingleLayer` and
@@ -222,6 +246,9 @@ large-scale incompatible changes.  Entries marked **Breaking** may require chang
 - `DoubleLayerNumeric`: a partially out-of-plane field (`theta != pi/2`) was silently treated as
   the smaller in-plane field `Bext*sin(theta)` (in-plane equilibrium and dispersion); the
   out-of-plane component is now included (see Added).
+- `DoubleLayerNumeric`: `JblDyn` and `JbqDyn` not given by the user (`None`) kept their initial
+  values when `Jbl` or `Jbq` was changed after the construction, so the frequencies in sweeps of
+  the coupling were wrong.  They now follow `Jbl` and `Jbq` unless they are set explicitly.
 - `DoubleLayerNumeric.GetLifetime()`: division by zero for `Bext = 0` (an absolute field step is
   used now in such case); the docstring warns that the formula is not meaningful for the antiparallel and
   scissors states of a SAF (related to [#22]: `DoubleLayerNumeric` only and still incomplete).

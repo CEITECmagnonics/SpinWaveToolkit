@@ -194,6 +194,22 @@ class TestEquilibrium:
             saf.GetFreeEnergy(*eq[[1, 3]], *eq[[0, 2]]),
         )
 
+    def test_not_converged(self):
+        """Warning if the minimization does not reach an equilibrium."""
+        dln = _saf()
+        with pytest.warns(RuntimeWarning, match="residual torque"):
+            dln.GetEquilibrium(
+                scipy_kwargs={"method": "Nelder-Mead", "options": {"maxfev": 20}}
+            )
+        with pytest.warns(RuntimeWarning, match="residual torque"):
+            dln.GetPhis(
+                scipy_kwargs={"method": "Nelder-Mead", "options": {"maxfev": 5}}
+            )
+        dln = _saf(Jbl=0)  # (perpendicular to the field, success=True)
+        with pytest.warns(RuntimeWarning, match="residual torque") as record:
+            dln.GetEquilibrium(scipy_kwargs={"method": "Newton-CG"})
+        assert record[0].filename == __file__  # (refers to the caller)
+
 
 def test_energy_derivatives():
     """Analytical gradient and Hessian agree with finite differences,
@@ -358,6 +374,22 @@ class TestDispersion:
         assert np.allclose(np.abs(va[[2, 3, 0, 1]]), np.abs(vb), atol=1e-8)
         # nonreciprocal: the test is not trivial
         assert np.abs(wa[0] - wa[0][::-1]).max() > 0.1 * wa[0].max()
+
+    def test_dynamic_coupling_link(self):
+        """`JblDyn`, `JbqDyn` follow `Jbl`, `Jbq` changed after the
+        construction, unless they are set explicitly."""
+        ref = _saf(Jbl=-0.8e-3, Jbq=-0.1e-3).GetDispersion()[0]
+        dln = _saf(Jbl=0)
+        dln.Jbl, dln.Jbq = -0.8e-3, -0.1e-3
+        assert dln.JblDyn == -0.8e-3 and dln.JbqDyn == -0.1e-3
+        assert np.allclose(dln.GetDispersion()[0], ref, rtol=1e-9)
+        # explicit values, given in the constructor or later
+        dln.JblDyn, dln.JbqDyn = -0.2e-3, 0.0
+        for obj in (dln, _saf(JblDyn=-0.2e-3, JbqDyn=0.0)):
+            obj.Jbl, obj.Jbq = -0.5e-3, -0.05e-3
+            assert obj.JblDyn == -0.2e-3 and obj.JbqDyn == 0
+        dln.JblDyn = dln.JbqDyn = None  # (linked again)
+        assert dln.JblDyn == -0.5e-3 and dln.JbqDyn == -0.05e-3
 
     def test_given_angles(self):
         """`angles` overrides the equilibrium (e.g. the other scissors
